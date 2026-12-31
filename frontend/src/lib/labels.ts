@@ -82,6 +82,7 @@ const EVENTS: Record<string, string> = {
   "generation.requested": "Draft requested",
   "generation.succeeded": "Draft generated",
   "generation.failed": "Generation failed",
+  "draft.unlocked": "Earlier draft unlocked after a failed generation",
   "content.section_edited": "Section edited",
   "content.section_rewritten": "Section rewritten by AI",
   "content.details_synced": "Price or timeline updated in the draft",

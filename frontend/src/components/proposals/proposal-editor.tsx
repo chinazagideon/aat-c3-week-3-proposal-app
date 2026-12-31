@@ -61,6 +61,8 @@ export function ProposalEditor({ id }: { id?: string }) {
   const editable = !proposal || proposal.actions.includes("edit_details");
   const canGenerate = !proposal || proposal.actions.includes("generate");
   const formLocked = !editable || draft.busy;
+  const keptDraft = proposal?.status === "IN_REVIEW" && proposal.failure?.draft_kept === true;
+  const generationFailed = proposal?.status === "GENERATION_FAILED" || keptDraft;
   // While the text can't be edited, everyone reads the submitted version itself.
   const locked =
     proposal?.submission && proposal.submission.state !== "REJECTED" && !proposal.actions.includes("edit_sections")
@@ -159,9 +161,9 @@ export function ProposalEditor({ id }: { id?: string }) {
       )}
       {query.error && proposal && <FailureNotice title="This page may be out of date" error={query.error} />}
       {draft.error && <FailureNotice title="That didn't work" error={draft.error} />}
-      {proposal?.status === "GENERATION_FAILED" && proposal.failure && !draft.error && (
+      {generationFailed && proposal.failure && !draft.error && (
         <FailureNotice
-          title="The draft wasn't generated"
+          title={keptDraft ? "The new draft wasn't generated. Your earlier one is unchanged" : "The draft wasn't generated"}
           error={proposal.failure}
           action={
             canGenerate && (
@@ -173,7 +175,7 @@ export function ProposalEditor({ id }: { id?: string }) {
         />
       )}
 
-      {proposal?.status === "IN_REVIEW" && proposal.failure && (
+      {proposal?.status === "IN_REVIEW" && proposal.failure && !keptDraft && (
         <FailureNotice title="The section wasn't rewritten" error={proposal.failure} />
       )}
 

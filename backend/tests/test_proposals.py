@@ -4,7 +4,9 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from alembic import command
 from alembic.autogenerate import compare_metadata
+from alembic.config import Config
 from alembic.migration import MigrationContext
 from sqlalchemy import delete, select, text, update
 from sqlalchemy.exc import DBAPIError
@@ -251,7 +253,63 @@ def test_dead_worker_is_recovered_then_given_up_on(sign_in, provider, db):
     assert run_once()
     given_up = reload(client, proposal)
     assert given_up["failure"]["code"] == "WORKER_INTERRUPTED"
-    assert given_up["content"]["number"] == 1  # The earlier draft survives.
+    assert (given_up["status"], given_up["content"]["number"]) == (
+        "IN_REVIEW",
+        1,
+    )  # The earlier draft survives.
+
+
+@pytest.mark.parametrize(
+    ("steps", "code"),
+    [
+        ([ProviderError("LLM_AUTH_FAILED", "Bad key.", retryable=False)], "LLM_AUTH_FAILED"),
+        (["junk", "junk"], "LLM_OUTPUT_INVALID"),
+        ([RuntimeError("bug")], "INTERNAL_ERROR"),
+    ],
+)
+def test_failing_to_generate_again_keeps_the_earlier_draft_usable(sign_in, provider, db, steps, code):
+    client = sign_in("sales")
+    before, _ = drafted(client, provider)
+    provider(*steps)
+    assert generate(client, before).status_code == 202
+    assert run_once()
+    after = reload(client, before)
+    assert (after["status"], after["failure"]["code"]) == ("IN_REVIEW", code)
+    assert after["failure"]["draft_kept"] is True
+    assert after["content"] == before["content"]
+    assert {"edit_sections", "submit", "generate"} <= set(after["actions"])
+    entry = db.scalar(select(AuditEntry).where(AuditEntry.event == "generation.failed"))
+    assert (entry.to_status, entry.details["draft_kept"]) == ("IN_REVIEW", True)
+    attention = client.get("/api/proposals/dashboard").json()["attention"]
+    assert [a["reason"] for a in attention] == ["generation_failed"]
+
+    url = f"/api/proposals/{after['id']}/sections/introduction"
+    edited = client.put(url, json={"version": after["version"], "body": "Hello."})
+    assert edited.status_code == 200 and edited.json()["failure"] is None
+    assert client.get("/api/proposals/dashboard").json()["attention"] == []
+
+
+def test_drafts_locked_by_an_earlier_failure_are_unlocked(sign_in, provider, db):
+    client = sign_in("sales")
+    stuck, _ = drafted(client, provider)
+    empty, _ = drafted(client, provider, "junk", "junk")
+    config = Config("alembic.ini")
+    command.downgrade(config, "0010")
+    try:
+        db.execute(
+            update(Proposal)
+            .where(Proposal.id == stuck["id"])
+            .values(status="GENERATION_FAILED", failure={"code": "LLM_TIMEOUT", "message": "Too slow."})
+        )
+        db.commit()
+    finally:
+        command.upgrade(config, "head")
+    after = reload(client, stuck)
+    assert (after["status"], after["version"]) == ("IN_REVIEW", stuck["version"] + 1)
+    assert after["failure"]["draft_kept"] is True
+    assert reload(client, empty)["status"] == "GENERATION_FAILED"
+    entries = db.scalars(select(AuditEntry).where(AuditEntry.event == "draft.unlocked")).all()
+    assert [str(e.proposal_id) for e in entries] == [stuck["id"]]
 
 
 def test_worker_that_lost_its_lease_saves_nothing(sign_in, provider, db):

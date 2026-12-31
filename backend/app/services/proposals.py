@@ -231,6 +231,7 @@ def generate(db: Session, job: Job) -> None:
 
 
 def generation_failed(db: Session, job: Job, error: AppError) -> None:
+    """An earlier draft is still good, so go back to it and say what happened."""
     owned = jobs.still_ours(db, job.id, job.lock_token)
     if owned is None:
         db.rollback()
@@ -238,14 +239,15 @@ def generation_failed(db: Session, job: Job, error: AppError) -> None:
     jobs.finish(owned, error.code)
     proposal = lock_for_worker(db, job.proposal_id)
     if proposal is not None and proposal.status == Status.GENERATING:
-        proposal.failure = error.envelope()["error"] | {"proposal_id": str(proposal.id)}
+        kept = latest_content(db, proposal.id) is not None
+        proposal.failure = error.envelope()["error"] | {"proposal_id": str(proposal.id), "draft_kept": kept}
         lifecycle.transition(
             db,
             proposal,
-            Status.GENERATION_FAILED,
+            Status.IN_REVIEW if kept else Status.GENERATION_FAILED,
             "generation.failed",
             actor_id=job.actor_id,
-            details={"code": error.code, "stage": error.stage},
+            details={"code": error.code, "stage": error.stage, "draft_kept": kept},
         )
     db.commit()
 

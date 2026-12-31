@@ -86,6 +86,8 @@ export interface FailureDetail {
   message: string;
   correlation_id: string;
   retryable: boolean;
+  /** Generating again failed, so the earlier draft is still the current one. */
+  draft_kept?: boolean;
   fields?: { field: string; message: string }[];
 }
 

@@ -15,7 +15,7 @@ ALLOWED: dict[Status, frozenset[Status]] = {
     S.DRAFT: frozenset({S.EXTRACTING, S.GENERATING}),
     S.EXTRACTING: frozenset({S.AWAITING_VERIFICATION, S.DRAFT}),
     S.AWAITING_VERIFICATION: frozenset({S.GENERATING, S.EXTRACTING}),
-    # Also used while one section is rewritten; if that fails the draft is still good.
+    # Also used while a draft is replaced or one section rewritten; if that fails the draft is still good.
     S.GENERATING: frozenset({S.IN_REVIEW, S.GENERATION_FAILED}),
     S.GENERATION_FAILED: frozenset({S.GENERATING}),
     S.IN_REVIEW: frozenset({S.GENERATING, S.PENDING_APPROVAL}),

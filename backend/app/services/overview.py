@@ -206,8 +206,9 @@ def _sales_reason(row: _Row, latest_sent: bool, today: date) -> str | None:
     if status == Status.DRAFT:
         return "notes_failed" if proposal.failure else None
     if status == Status.IN_REVIEW:
-        rejected = submission and submission.state == SubmissionState.REJECTED
-        return "changes_requested" if rejected else None
+        if submission and submission.state == SubmissionState.REJECTED:
+            return "changes_requested"
+        return "generation_failed" if (proposal.failure or {}).get("draft_kept") else None
     if status != Status.SENT or proposal.outcome or not latest_sent:
         return None
     if delivery and delivery.last_event in NEEDS_ATTENTION:
