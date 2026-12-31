@@ -361,3 +361,21 @@ The app's own dialog replaces the browser's pop-ups. It is the built-in `<dialog
 - Header links, signing out and cancelling a changed section ask first. Signing out asks before the session ends.
 - Closing or reloading the tab still shows the browser's own question, which can't be restyled.
 - Known gap: the browser's Back button doesn't ask within the app. Next.js documents no way to block it, and workarounds can break navigation.
+
+## 16. Deleting a proposal (decided and built 2026-12-31)
+
+For clearing out mistakes, duplicates and abandoned drafts. Erasing a client's data on request is a separate feature, because that has to reach sent proposals too.
+
+**The rule**
+
+- Only the owner can delete, and only a proposal that was never submitted for approval. One that was taken back or sent back stays: approvers can still open what they decided on.
+- An unsent revision follows the same rule. The sent version, its client link and its outcome don't change. The next revision gets the same number again.
+- Not while the AI is reading notes or writing. It would be paid for anyway, and its result would have nowhere to go. A file still being read doesn't hold it up.
+- Managers can't. They only see drafts in outline. If the owner has left, a Manager moves the proposal to someone first.
+
+**What happens**
+
+- It is permanent, with no bin and no undo, like removing a file. The text, details, call notes, files, hidden names and jobs go. The record of what the AI cost stays, so spending limits still hold.
+- The audit log keeps who, when, the status and the revision number. No company name and no reason, because nothing can ever be taken out of the log. Nobody is emailed.
+- Older entries lose the company name, because it was looked up from the proposal. They say "A deleted proposal" instead.
+- The button is at the bottom of the proposal's page, not in the list, where a whole row is a link.

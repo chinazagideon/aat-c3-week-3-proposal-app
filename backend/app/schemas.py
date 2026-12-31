@@ -430,6 +430,8 @@ class ProposalOut(BaseModel):
     revision: int
     # What this user may do right now. The server checks again on every request.
     actions: list[str]
+    # Once submitted, a proposal can never be deleted.
+    never_submitted: bool
     # For the owner and managers: no active approver is free of any part in this proposal.
     no_approver: bool
     blockers: list[str]
@@ -544,6 +546,7 @@ class LogEntry(BaseModel):
     about_name: str | None
     # Empty too when it was deleted since.
     proposal: LogProposal | None
+    proposal_deleted: bool
     moved_from: str | None
     moved_to: str | None
     details: dict[str, Any]

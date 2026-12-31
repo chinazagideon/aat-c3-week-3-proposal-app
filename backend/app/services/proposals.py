@@ -1,5 +1,6 @@
 import uuid
 
+from sqlalchemy import delete as sql_delete
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -15,6 +16,7 @@ from app.services.access import (
     get_readable,
     get_visible,
     latest_content,
+    latest_submission,
     lock_for_worker,
     lock_own,
     require_details,
@@ -110,6 +112,28 @@ def add_content(
         details={"content_number": new.number, "content_hash": new.content_hash, **details},
     )
     return new
+
+
+def delete(db: Session, user: User, proposal_id: uuid.UUID, version: int) -> None:
+    """For good, with everything in it. Only the audit log and what the AI cost are kept."""
+    proposal = lock_own(db, user, proposal_id, version)
+    if latest_submission(db, proposal_id) is not None:
+        raise wrong_state(proposal, "This was submitted for approval, so it can't be deleted.")
+    if Status(proposal.status) in lifecycle.AI_AT_WORK:
+        raise wrong_state(proposal, "The AI is working on this. Delete it when that's done.")
+    # Its jobs before its files, the order the worker locks them in, so neither can block the other.
+    db.execute(select(Job.id).where(Job.proposal_id == proposal_id).with_for_update()).all()
+    # The company's name stays out: nobody can ever take it out of the log again.
+    lifecycle.record(
+        db,
+        "proposal.deleted",
+        proposal_id=proposal_id,
+        actor_id=user.id,
+        from_status=proposal.status,
+        details={"revision": proposal.revision},
+    )
+    db.execute(sql_delete(Proposal).where(Proposal.id == proposal_id))
+    db.commit()
 
 
 def ready_intake(proposal: Proposal) -> ReadyIntake:

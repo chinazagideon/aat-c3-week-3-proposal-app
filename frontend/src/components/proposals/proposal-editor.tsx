@@ -9,6 +9,7 @@ import { useConfirm } from "@/components/ui/confirm";
 import { FailureNotice, Notice } from "@/components/ui/notice";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { ApiError } from "@/lib/api";
+import { DeletePanel } from "./delete-panel";
 import { DraftView } from "./draft-view";
 import { HistoryView } from "./history-view";
 import { CallNotes } from "./call-notes";
@@ -305,6 +306,8 @@ export function ProposalEditor({ id }: { id?: string }) {
           </div>
         )}
       </form>
+
+      {proposal?.own && proposal.never_submitted && <DeletePanel proposal={proposal} busy={draft.busy} />}
     </>
   );
 }

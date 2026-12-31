@@ -108,7 +108,8 @@ export type Action =
   | "resolve"
   | "revise"
   | "record_outcome"
-  | "revoke_link";
+  | "revoke_link"
+  | "delete";
 
 export interface SourceFile {
   id: string;
@@ -234,6 +235,8 @@ export interface Proposal {
   own: boolean;
   revision: number;
   actions: Action[];
+  /** Once submitted, a proposal can never be deleted. */
+  never_submitted: boolean;
   /** For the owner and managers: nobody who could approve this is free of a part in it. */
   no_approver: boolean;
   blockers: string[];
@@ -315,6 +318,8 @@ export interface LogEntry {
   /** Whose account it was about. */
   about_name: string | null;
   proposal: { id: string; company_name: string } | null;
+  /** It was about a proposal that has been deleted since. */
+  proposal_deleted: boolean;
   moved_from: string | null;
   moved_to: string | null;
   details: {
@@ -517,6 +522,8 @@ export const api = {
   create: (intake: Intake) => request<Proposal>("POST", "/proposals", { intake }),
   saveIntake: (id: string, version: number, intake: Intake) =>
     request<Proposal>("PUT", `/proposals/${id}/intake`, { version, intake }),
+  deleteProposal: (id: string, version: number) =>
+    request<void>("DELETE", `/proposals/${id}?version=${version}`),
   generate: (id: string, version: number) =>
     request<Proposal>("POST", `/proposals/${id}/generate`, { version }),
   startFromTemplate: (id: string, version: number) =>

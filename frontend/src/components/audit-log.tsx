@@ -131,6 +131,7 @@ function Entry({ entry }: { entry: LogEntry }) {
             </Link>
           </p>
         )}
+        {entry.proposal_deleted && entry.event !== "proposal.deleted" && <p className="text-muted">A deleted proposal</p>}
         {details && <p className="text-muted">{details}</p>}
       </div>
       <time dateTime={entry.at} className="text-muted">
