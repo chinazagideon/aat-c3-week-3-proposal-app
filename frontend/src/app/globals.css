@@ -27,6 +27,29 @@ body {
   outline-offset: 2px;
 }
 
+/* The cursor says what a control will do. Tailwind leaves buttons with the arrow, so it is set here for every
+   control instead of one by one. */
+@layer base {
+  /* :where, so that being off always wins. */
+  :where(
+    button,
+    select,
+    summary,
+    input:is([type="checkbox"], [type="radio"]),
+    label:has(input:is([type="checkbox"], [type="radio"]))
+  ) {
+    cursor: pointer;
+  }
+  :disabled,
+  label:has(:disabled) {
+    cursor: not-allowed;
+  }
+  /* Set by BusyCursor. Controls are off only until the change is saved. */
+  [data-busy] :is(:disabled, label:has(:disabled)) {
+    cursor: progress;
+  }
+}
+
 @layer components {
   .prose-proposal > * + * {
     margin-top: 0.75rem;

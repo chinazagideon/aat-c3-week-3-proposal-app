@@ -162,7 +162,7 @@ function Roles({ legend, legendHidden, value, disabled, onChange }: RolesProps) 
         {ROLES.map((role) => {
           const held = value.includes(role);
           return (
-            <label key={role} className="flex min-h-10 cursor-pointer items-center gap-2 text-sm">
+            <label key={role} className="flex min-h-10 items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 className="size-4 accent-brand"

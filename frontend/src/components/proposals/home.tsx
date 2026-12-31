@@ -22,7 +22,7 @@ export function Home() {
         <h1 className="text-2xl font-semibold">Proposals</h1>
         <p className="rounded-md border border-line bg-surface px-4 py-10 text-center text-muted">
           {user.roles.length > 0
-            ? "Admins don't see proposals. Use the links above to manage the app."
+            ? "Admins don't see proposals. Use the menu above to manage the app."
             : "Your account has no role yet. A manager needs to confirm it first."}
         </p>
       </>
@@ -135,7 +135,7 @@ function NeedsAttention({ items, showOwner }: { items: Attention[]; showOwner: b
             aria-expanded={open}
             aria-controls="attention-list"
             onClick={toggle}
-            className="flex min-h-10 w-full items-center justify-between gap-3 text-left"
+            className="flex min-h-10 w-full items-center justify-between gap-3 text-left hover:text-brand"
           >
             Needs attention ({items.length})
             <Chevron open={open} />
@@ -149,7 +149,9 @@ function NeedsAttention({ items, showOwner }: { items: Attention[]; showOwner: b
           <ul className={list}>{items.slice(0, SHOWN).map(row)}</ul>
           {items.length > SHOWN && (
             <details>
-              <summary className="cursor-pointer text-sm font-medium text-brand">Show {items.length - SHOWN} more</summary>
+              <summary className="text-sm font-medium text-brand underline-offset-4 hover:underline">
+                Show {items.length - SHOWN} more
+              </summary>
               <ul className={`mt-3 ${list}`}>{items.slice(SHOWN).map(row)}</ul>
             </details>
           )}
