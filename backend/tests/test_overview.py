@@ -6,10 +6,11 @@ from uuid import UUID
 import pytest
 from sqlalchemy import select, text
 
-from app.models import AuditEntry, Delivery, Proposal, Status, Submission, SubmissionState
+from app.models import AuditEntry, Delivery, Proposal, Role, Status, Submission, SubmissionState
 from app.services.overview import one_working_day_after
 from tests.conftest import INTAKE
 from tests.test_approval import act, draft, submitted, url  # noqa: F401
+from tests.test_roles import give  # noqa: F401
 
 TODAY = datetime.now(UTC).date()
 
@@ -265,7 +266,43 @@ def test_no_numbers_without_data(sign_in):
 
 def test_admins_see_no_proposals_and_no_numbers(make, sign_in):
     make.sent(-1)
-    assert dashboard(sign_in("admin")) == {"attention": [], "sales": None, "approvals": None}
+    assert dashboard(sign_in("admin")) == {
+        "attention": [],
+        "sales": None,
+        "approvals": None,
+        "team": None,
+    }
+
+
+def test_managers_see_the_company_and_each_salesperson(make, sign_in, give, users, db):  # noqa: F811
+    make.sent()
+    make.sent(outcome="WON")
+    make.sent(owner="sales2", currency="GBP")
+    make.sent(owner="sales2", outcome="LOST")
+    make(Status.DRAFT)  # Drafts count for nothing.
+    team = dashboard(sign_in("manager"))["team"]
+    company = team["company"]
+    assert [v["text"] for v in company["open_values"]] == ["$18,500", "£18,500"]
+    assert (company["won"], company["lost"]) == (1, 1)
+    first, second = team["people"]
+    assert (first["name"], first["numbers"]["won"], first["numbers"]["lost"]) == ("sales", 1, 0)
+    assert (second["name"], second["numbers"]["won"], second["numbers"]["lost"]) == ("sales2", 0, 1)
+    assert first["numbers"] == dashboard(sign_in("sales"))["sales"]
+    for who in ("sales", "approver"):
+        assert dashboard(sign_in(who))["team"] is None
+
+    # Whoever leaves still counts, so the people add up to the company.
+    db.execute(text("UPDATE users SET is_active = false WHERE id = :i"), {"i": users["sales2"].id})
+    db.commit()
+    give("manager", Role.MANAGER, Role.SALESPERSON)
+    seen = dashboard(sign_in("manager"))
+    assert [(p["name"], p["sells"]) for p in seen["team"]["people"]] == [
+        ("manager", True),
+        ("sales", True),
+        ("sales2", False),
+    ]
+    assert seen["team"]["company"] == company
+    assert seen["sales"]["won"] == 0  # Their own.
 
 
 # Finding

@@ -14,6 +14,7 @@ const PAGES: { href: string; label: string; roles: Role[] }[] = [
   { href: "/library", label: "Company library", roles: ["ADMIN"] },
   { href: "/ai-settings", label: "AI settings", roles: ["ADMIN"] },
   { href: "/people", label: "People", roles: ["ADMIN"] },
+  { href: "/audit-log", label: "Audit log", roles: ["MANAGER", "ADMIN"] },
 ];
 
 /** A proposal belongs to the home page, which lists them all. */

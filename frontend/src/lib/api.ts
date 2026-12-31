@@ -276,16 +276,20 @@ export interface Attention {
   valid_until: string | null;
 }
 
+export interface SalesNumbers {
+  open_values: { currency: Currency; text: string; count: number }[];
+  open_without_value: number;
+  won: number;
+  lost: number;
+  hours_to_send: number | null;
+}
+
 export interface Dashboard {
   attention: Attention[];
-  sales: {
-    open_values: { currency: Currency; text: string; count: number }[];
-    open_without_value: number;
-    won: number;
-    lost: number;
-    hours_to_send: number | null;
-  } | null;
+  sales: SalesNumbers | null;
   approvals: { waiting: number; hours_to_decide: number | null } | null;
+  /** For managers. Each proposal counts for whoever owns it now. */
+  team: { company: SalesNumbers; people: { name: string; sells: boolean; numbers: SalesNumbers }[] } | null;
 }
 
 export interface HistoryEntry {
@@ -298,6 +302,39 @@ export interface HistoryEntry {
   correlation_id: string;
   moved_from: string | null;
   moved_to: string | null;
+}
+
+export type LogKind = "all" | "proposals" | "accounts" | "sign_in" | "settings";
+
+export interface LogEntry {
+  id: number;
+  at: string;
+  event: string;
+  /** Null for the app itself, the server, or someone who wasn't signed in. */
+  actor_name: string | null;
+  /** Whose account it was about. */
+  about_name: string | null;
+  proposal: { id: string; company_name: string } | null;
+  moved_from: string | null;
+  moved_to: string | null;
+  details: {
+    role?: Role;
+    roles?: Role[];
+    changed?: string[];
+    state?: AccountState;
+    by?: string;
+    reason?: string;
+    task?: AiTask;
+    before?: Partial<ModelChoice>;
+    after?: Partial<ModelChoice>;
+    outcome?: Outcome | null;
+  };
+}
+
+export interface LogPage {
+  items: LogEntry[];
+  next_before: number | null;
+  people: { id: string; name: string }[];
 }
 
 export interface ModelChoice {
@@ -529,6 +566,12 @@ export const api = {
   decideRole: (id: string, decision: "confirm" | "decline", reason: string) =>
     request<RoleRequest[]>("POST", `/manager/role-requests/${id}/decision`, { decision, reason }),
   sendPasswordLink: (id: string) => request<void>("POST", `/admin/people/${id}/password-link`),
+  auditLog: (kind: LogKind, person: string, before: number | null) => {
+    const query = new URLSearchParams({ kind });
+    if (person) query.set("person", person);
+    if (before !== null) query.set("before", String(before));
+    return request<LogPage>("GET", `/audit-log?${query}`);
+  },
   clientPdf: (token: string) => `/public/proposals/${token}/pdf`,
 };
 
@@ -549,5 +592,6 @@ export const keys = {
   aiSettings: ["ai-settings"] as const,
   people: ["people"] as const,
   roleRequests: ["role-requests"] as const,
+  auditLog: (kind: LogKind, person: string) => ["audit-log", kind, person] as const,
   submission: (id: string) => ["submission", id] as const,
 };

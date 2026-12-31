@@ -1,4 +1,4 @@
-import type { Intake, Outcome, Origin, Role, Status } from "./api";
+import type { AccountState, AiTask, Intake, LogEntry, Outcome, Origin, Role, Status } from "./api";
 import { MAX_VALID_DAYS } from "./offer";
 
 type Tone = "neutral" | "busy" | "warn" | "danger" | "good";
@@ -113,6 +113,22 @@ const EVENTS: Record<string, string> = {
   "email.failed": "Email failed",
   "link.revoked": "Client link turned off",
   "revision.created": "Revision started",
+  "auth.login": "Signed in",
+  "auth.logout": "Signed out",
+  "auth.login_failed": "Failed sign-in",
+  "auth.link_requested": "Password link asked for on the sign-in page",
+  "auth.password_chosen": "New password chosen",
+  "auth.link_made_on_server": "Password link made on the server",
+  "people.added": "Account added",
+  "people.changed": "Account changed",
+  "people.link_sent": "Password link sent",
+  "people.password_reset": "Password set by an admin",
+  "role.requested": "Role asked for",
+  "role.request_cancelled": "Role request taken back",
+  "role.confirmed": "Role confirmed",
+  "role.declined": "Role declined",
+  "role.granted_on_server": "Role given on the server",
+  "settings.model_changed": "AI model changed",
 };
 
 const LAST_EVENT: Record<string, string> = {
@@ -132,6 +148,42 @@ const ACCESS: Record<string, string> = { page: "Opened the page", pdf: "Loaded t
 export const accessLabel = (kind: string) => ACCESS[kind] ?? kind;
 
 export const eventLabel = (event: string) => EVENTS[event] ?? event;
+
+const ACCOUNT_STATE: Record<AccountState, string> = { ACTIVE: "Active", SUSPENDED: "Suspended", OFF: "Turned off" };
+export const AI_TASK: Record<AiTask, string> = {
+  extraction: "Reading call notes",
+  generation: "Writing drafts",
+  regeneration: "Rewriting one section",
+};
+
+export function logTitle({ event, about_name, proposal, moved_from, moved_to }: LogEntry): string {
+  if (moved_to) return `Moved from ${moved_from} to ${moved_to}`;
+  if (event === "auth.login_failed") return `Failed sign-in, ${about_name ?? "with an email that has no account"}`;
+  // Files outside a proposal belong to the company library.
+  if (!proposal && event.startsWith("file.")) return `Company library: ${eventLabel(event).toLowerCase()}`;
+  return about_name ? `${eventLabel(event)}, ${about_name}` : eventLabel(event);
+}
+
+/** What the entry adds to its title, if anything. */
+export function logDetails({ event, details }: LogEntry): string {
+  const { role, roles, changed, state, by, reason, task, before, after, outcome } = details;
+  const parts: string[] = [];
+  if (role) parts.push(ROLE[role]);
+  if (event === "people.added" && roles) parts.push(`Roles: ${roleNames(roles) || "none yet"}`);
+  if (changed?.includes("name")) parts.push("New name");
+  if (changed?.includes("roles") && roles) parts.push(`Roles now: ${roleNames(roles) || "none"}`);
+  if (changed?.includes("state") && state) parts.push(ACCOUNT_STATE[state]);
+  if (task) parts.push(AI_TASK[task]);
+  if (before?.model && after?.model && before.model !== after.model) parts.push(`${before.model} to ${after.model}`);
+  if (before && after && before.fallback_model !== after.fallback_model) {
+    parts.push(`Backup: ${after.fallback_model ?? "none"}`);
+  }
+  if (event === "outcome.recorded") parts.push(outcome ? OUTCOME[outcome].label : "Cleared");
+  // Typed on the server, so it shows who they said they were.
+  if (by) parts.push(`Name given: ${by}`);
+  if (reason) parts.push(`Reason: ${reason}`);
+  return parts.join(". ");
+}
 
 export const EMPTY_INTAKE: Intake = {
   client_name: "",

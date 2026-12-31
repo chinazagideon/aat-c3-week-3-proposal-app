@@ -53,7 +53,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000 and sign in as `sales@demo.example`, or `approver@demo.example` to approve. The password is `DEMO_PASSWORD` in `backend/.env`.
+Open http://localhost:3000 and sign in as `sales@demo.example`, `approver@demo.example` to approve, or `manager@demo.example` for company sales and the audit log. The password is `DEMO_PASSWORD` in `backend/.env`.
 
 Drafts are simulated by default and labelled as such. To use Claude, set `SIMULATE_LLM=false` and
 `ANTHROPIC_API_KEY` in `backend/.env`, then run `docker compose up` again.
