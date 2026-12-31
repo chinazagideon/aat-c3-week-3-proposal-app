@@ -5,6 +5,7 @@ import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from uuid import UUID
 
 import httpx2
@@ -120,6 +121,21 @@ def test_send_once_with_a_working_private_link(approved, resend):
     file = client.get(f"/api/public/proposals/{token}/pdf")
     assert file.content.startswith(b"%PDF-") and "attachment" in file.headers["content-disposition"]
     assert act(sales, after, "send").status_code == 409
+
+
+def test_the_email_follows_the_client_template(approved, resend):
+    sales, p = approved
+    send(sales, p)
+    sent = json.loads(resend.client_emails[0].content)
+    template = (Path(__file__).parents[2] / "assets/client-email-template.md").read_text()
+    link = next(word for word in sent["text"].split() if "/p/" in word)
+    for key, value in {**INTAKE, "proposal_link": link}.items():
+        template = template.replace(f"{{{{{key}}}}}", str(value))
+    subject, body = template.split("## Subject")[1].split("## Body")
+    assert sent["subject"] == subject.strip()
+    # The dates are the only thing we add.
+    ours = [part for part in sent["text"].strip().split("\n\n") if "The link is private to you" not in part]
+    assert ours == body.strip().split("\n\n")
 
 
 def test_unapproved_proposals_are_never_sent(draft, resend):  # noqa: F811
