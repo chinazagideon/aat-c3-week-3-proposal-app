@@ -73,6 +73,7 @@ const EVENTS: Record<string, string> = {
   "proposal.created": "Proposal created",
   "proposal.received": "Created from a call transcript",
   "proposal.transferred": "Moved to another salesperson",
+  "proposal.deleted": "Proposal deleted",
   "proposal.details_changed": "Details changed",
   "file.added": "File added",
   "file.removed": "File removed",
@@ -156,11 +157,11 @@ export const AI_TASK: Record<AiTask, string> = {
   regeneration: "Rewriting one section",
 };
 
-export function logTitle({ event, about_name, proposal, moved_from, moved_to }: LogEntry): string {
+export function logTitle({ event, about_name, proposal, proposal_deleted, moved_from, moved_to }: LogEntry): string {
   if (moved_to) return `Moved from ${moved_from} to ${moved_to}`;
   if (event === "auth.login_failed") return `Failed sign-in, ${about_name ?? "with an email that has no account"}`;
   // Files outside a proposal belong to the company library.
-  if (!proposal && event.startsWith("file.")) return `Company library: ${eventLabel(event).toLowerCase()}`;
+  if (!proposal && !proposal_deleted && event.startsWith("file.")) return `Company library: ${eventLabel(event).toLowerCase()}`;
   return about_name ? `${eventLabel(event)}, ${about_name}` : eventLabel(event);
 }
 

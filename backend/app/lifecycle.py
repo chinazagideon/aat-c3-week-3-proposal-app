@@ -35,6 +35,8 @@ DETAILS_EDITABLE = (
 )
 # A template goes from here straight to review, because no AI is involved.
 TEMPLATE_FROM = frozenset({S.DRAFT, S.AWAITING_VERIFICATION, S.GENERATION_FAILED})
+# The AI is using it, and saves its result when it is done.
+AI_AT_WORK = frozenset({S.EXTRACTING, S.GENERATING})
 SECTIONS_EDITABLE = frozenset({S.IN_REVIEW}) | REOPENED_BY_EDITING
 
 

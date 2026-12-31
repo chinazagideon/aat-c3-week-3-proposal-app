@@ -86,6 +86,7 @@ def _entry(entry: AuditEntry, names: dict[uuid.UUID, str], companies: dict[uuid.
         actor_name=names.get(actor) if actor else None,
         about_name=names.get(about) if about else None,
         proposal=proposal,
+        proposal_deleted=entry.proposal_id is not None and proposal is None,
         moved_from=names.get(_person(details, "from")),
         moved_to=names.get(_person(details, "to")),
         details={name: details[name] for name in _SHOWN if name in details},

@@ -75,6 +75,13 @@ def update_intake(proposal_id: UUID, body: ProposalUpdate, user: CurrentUser, db
     return proposals.update_intake(db, user, proposal_id, body.version, body.intake)
 
 
+@router.delete("/{proposal_id}", status_code=204)
+def delete_proposal(
+    proposal_id: UUID, version: Annotated[int, Query(ge=1)], user: CurrentUser, db: Db
+) -> None:
+    proposals.delete(db, user, proposal_id, version)
+
+
 @router.get("/{proposal_id}/call-notes")
 def call_notes(proposal_id: UUID, user: CurrentUser, db: Db) -> CallNotesOut:
     return extraction.notes(db, user, proposal_id)

@@ -39,7 +39,7 @@ def link_active(delivery: Delivery) -> bool:
 LINKS_EXIST = (Status.DELIVERING, Status.DELIVERY_FAILED, Status.DELIVERY_UNCERTAIN, Status.SENT)
 
 
-def actions(db: Session, user: User, proposal: Proposal) -> list[str]:
+def actions(db: Session, user: User, proposal: Proposal, never_submitted: bool) -> list[str]:
     status = Status(proposal.status)
     if not owns(user, proposal):
         waiting = Role.APPROVER in user.roles and status == Status.PENDING_APPROVAL
@@ -62,6 +62,7 @@ def actions(db: Session, user: User, proposal: Proposal) -> list[str]:
         "revise": status == Status.SENT,
         "record_outcome": status == Status.SENT,
         "revoke_link": status in LINKS_EXIST,
+        "delete": never_submitted and status not in lifecycle.AI_AT_WORK,
     }
     return [name for name, allowed in rules.items() if allowed]
 
@@ -163,7 +164,8 @@ def present(db: Session, user: User, proposal: Proposal) -> ProposalOut | Propos
         owner_name=names[proposal.owner_id],
         own=owns(user, proposal),
         revision=proposal.revision,
-        actions=actions(db, user, proposal),
+        actions=actions(db, user, proposal, submission is None),
+        never_submitted=submission is None,
         no_approver=(owns(user, proposal) or Role.MANAGER in user.roles)
         and proposal.status in (Status.IN_REVIEW, Status.PENDING_APPROVAL)
         and bool(without_approver(db, [proposal])),
