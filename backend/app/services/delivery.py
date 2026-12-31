@@ -136,16 +136,24 @@ def resolve(db: Session, user: User, proposal_id: uuid.UUID, version: int, outco
 
 
 def message(delivery: Delivery, submission: Submission) -> mail.Message:
+    """The wording of assets/client-email-template.md, plus the dates the client needs to know."""
     expires, offer_ends = delivery.link_expires_at, submission.valid_until
     offer = f"The offer is open until {offer_ends.day} {offer_ends:%B %Y}.\n" if offer_ends else ""
     return mail.Message(
         to=submission.recipient_email,
-        subject=f"Your proposal from Koya Talent for {submission.company_name}",
+        subject=f"Proposal for {submission.company_name}",
         text=(
-            f"Hello {submission.recipient_name},\n\n"
-            f"Your proposal from Koya Talent is ready:\n{links.url(delivery.id)}\n\n"
+            f"Hi {submission.recipient_name},\n\n"
+            "Thanks again for taking the time to speak with us. Based on our conversation, "
+            "we have put together a customized proposal for your review.\n\n"
+            f"You can view the proposal here: {links.url(delivery.id)}\n\n"
+            "This document outlines the project scope, timeline, pricing details, "
+            "and recommended approach.\n\n"
             f"{offer}The link is private to you and works until {expires.day} {expires:%B %Y}.\n\n"
-            f"{submission.salesperson_name}\nKoya Talent\n"
+            "If you have any questions or would like to make adjustments, feel free to reach out. "
+            "We are happy to iterate with you.\n\n"
+            "Looking forward to hearing your thoughts.\n\n"
+            f"Best regards,\n\n{submission.salesperson_name}\n\nKoya Talent\n"
         ),
         key=f"delivery-{delivery.id}",
         tags={"delivery_id": str(delivery.id)},
