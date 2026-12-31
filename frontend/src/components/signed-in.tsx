@@ -6,6 +6,7 @@ import { AppHeader } from "@/components/app-header";
 import { Button } from "@/components/ui/button";
 import { FailureNotice } from "@/components/ui/notice";
 import { api, ApiError, keys, type User } from "@/lib/api";
+import { leaveTo, useConfirmLeaving } from "@/lib/unsaved";
 
 const UserContext = createContext<User | null>(null);
 
@@ -18,6 +19,7 @@ export function useUser(): User {
 export function SignedIn({ children }: { children: ReactNode }) {
   // Checked once per load. Re-checking later could redirect away from unsaved typing.
   const me = useQuery({ queryKey: keys.me, queryFn: api.me, staleTime: Infinity, refetchOnReconnect: false });
+  const confirmLeaving = useConfirmLeaving();
   const [signOutError, setSignOutError] = useState<Error | null>(null);
   const signedOut = me.error instanceof ApiError && me.error.status === 401;
 
@@ -26,6 +28,8 @@ export function SignedIn({ children }: { children: ReactNode }) {
   }, [signedOut]);
 
   async function signOut() {
+    // Before the session ends, so staying really means staying.
+    if (!(await confirmLeaving())) return;
     try {
       await api.logout();
     } catch (error) {
@@ -34,8 +38,7 @@ export function SignedIn({ children }: { children: ReactNode }) {
         return;
       }
     }
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- drops all in-memory data
-    window.location.assign("/login");
+    leaveTo("/login"); // A full load, which drops all in-memory data.
   }
 
   if (me.error && !signedOut) {

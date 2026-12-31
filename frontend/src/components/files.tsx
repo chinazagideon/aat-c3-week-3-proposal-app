@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, type ChangeEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { FailureNotice } from "@/components/ui/notice";
 import { api, keys, type SourceFile } from "@/lib/api";
 
@@ -19,6 +20,7 @@ interface FilesProps {
 
 export function Files({ path, editable, prepare }: FilesProps) {
   const queryClient = useQueryClient();
+  const confirm = useConfirm();
   const input = useRef<HTMLInputElement>(null);
   const files = useQuery({
     queryKey: keys.files(path ?? "new"),
@@ -48,6 +50,19 @@ export function Files({ path, editable, prepare }: FilesProps) {
     onSuccess: (list) => queryClient.setQueryData(keys.files(path!), list),
   });
 
+  function askToRemove(file: SourceFile) {
+    void confirm({
+      title: `Remove ${file.name}?`,
+      body: <p>The AI can&apos;t use it after this. To bring it back, you&apos;d have to add the file again.</p>,
+      confirmLabel: "Remove file",
+      workingLabel: "Removing…",
+      tone: "danger",
+      failureTitle: "The file wasn't removed",
+      success: `Removed ${file.name}`,
+      run: () => remove.mutateAsync(file),
+    });
+  }
+
   function choose(event: ChangeEvent<HTMLInputElement>) {
     const chosen = Array.from(event.target.files ?? []);
     event.target.value = ""; // So choosing the same file again still counts as a change.
@@ -73,7 +88,7 @@ export function Files({ path, editable, prepare }: FilesProps) {
                   variant="quiet"
                   aria-label={`Remove ${file.name}`}
                   disabled={remove.isPending}
-                  onClick={() => remove.mutate(file)}
+                  onClick={() => askToRemove(file)}
                 >
                   Remove
                 </Button>

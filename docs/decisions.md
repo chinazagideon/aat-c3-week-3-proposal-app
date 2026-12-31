@@ -330,4 +330,27 @@ The first two share one restore action, so they are built together.
 - Form details are overwritten in place, so undoing a saved change would need a history table. Start with "Discard unsaved changes".
 - A sent email can't be recalled. A 10-second delay with "Cancel" would catch mistakes, and revoking the link covers the rest.
 - Submitting already has "Take it back to edit".
-- Removing a file deletes its text. Ask for confirmation instead of keeping it for an undo.
+- Removing a file deletes its text. Ask for confirmation instead of keeping it for an undo. Built, see section 15.
+
+## 15. Confirmations and success messages (decided and built 2026-12-31)
+
+The app's own dialog replaces the browser's pop-ups. It is the built-in `<dialog>` element with our styling, so there is no new dependency.
+
+**When the app asks**
+
+- Only when something is lost, someone else is affected, or it can't easily be reversed. Turning an account back on doesn't ask.
+- Sending asks too, and shows the recipient, company and end date. This replaces the 10-second delay suggested in section 14.
+- Taking away Approver or Manager asks, because giving it back needs a manager. Other role changes don't.
+
+**How it behaves**
+
+- The button names the action. It is red when something is lost or someone loses access.
+- Focus starts on the safe choice. Escape and a click outside cancel, except while the change is running.
+- The dialog stays open until the server answers. A failure is shown there, with "Try again" only if trying again could work.
+- Success is a short message in the corner, only where the page doesn't already make it obvious. Failures are never shown that way.
+
+**Unsaved work**
+
+- Header links, signing out and cancelling a changed section ask first. Signing out asks before the session ends.
+- Closing or reloading the tab still shows the browser's own question, which can't be restyled.
+- Known gap: the browser's Back button doesn't ask within the app. Next.js documents no way to block it, and workarounds can break navigation.

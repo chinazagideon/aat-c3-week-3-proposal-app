@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { FailureNotice, Notice } from "@/components/ui/notice";
+import { useToast } from "@/components/ui/toast";
 import { api, type Proposal, type ProposalOutline, type Submission } from "@/lib/api";
 import { formatDate, formatTime } from "@/lib/labels";
 import { DeliveryPanel } from "./delivery-panel";
@@ -88,6 +89,7 @@ function NoApprover({ children }: { children: string }) {
 }
 
 function PendingPanel({ proposal, submission }: { proposal: Proposal; submission: Submission }) {
+  const toast = useToast();
   const [comment, setComment] = useState("");
   const [needsComment, setNeedsComment] = useState(false);
   // Once sent back, the proposal is private to the salesperson again, and an approver gets its outline.
@@ -99,7 +101,11 @@ function PendingPanel({ proposal, submission }: { proposal: Proposal; submission
       setNeedsComment(true);
       return;
     }
-    action.run(() => api.decide(proposal.id, proposal.version, submission.id, decision, comment));
+    action.run(() => api.decide(proposal.id, proposal.version, submission.id, decision, comment), {
+      onSuccess: () => {
+        if (decision === "reject") toast(`Sent back to ${proposal.owner_name}`);
+      },
+    });
   }
 
   return (

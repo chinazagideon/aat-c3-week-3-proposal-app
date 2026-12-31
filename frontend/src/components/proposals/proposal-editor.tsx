@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Files } from "@/components/files";
 import { useUser } from "@/components/signed-in";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { FailureNotice, Notice } from "@/components/ui/notice";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { ApiError } from "@/lib/api";
@@ -22,6 +23,7 @@ const VIEW_LABEL: Record<View, string> = { details: "Details", draft: "Draft", h
 
 export function ProposalEditor({ id }: { id?: string }) {
   const user = useUser();
+  const confirm = useConfirm();
   const draft = useProposalDraft(id, user.name);
   const { proposal, query } = draft;
   const formRef = useRef<HTMLFormElement>(null);
@@ -87,16 +89,38 @@ export function ProposalEditor({ id }: { id?: string }) {
     return null;
   }
 
-  function generate() {
-    const edited = proposal?.content?.sections.some((section) => section.origin === "edited");
-    if (edited && !window.confirm("This replaces the whole draft, including the sections you edited by hand. Continue?")) {
+  async function generate() {
+    if (!draft.readyToGenerate()) {
+      showErrors();
       return;
     }
-    if (draft.generate()) {
+    const edited = proposal?.content?.sections.some((section) => section.origin === "edited");
+    if (!edited) {
+      draft.generate();
       setChosenView(null);
       return;
     }
-    showErrors();
+    let fieldsRefused = false;
+    const replaced = await confirm({
+      title: "Replace the whole draft?",
+      body: <p>The AI writes every section again, including the ones you edited by hand.</p>,
+      confirmLabel: "Replace draft",
+      cancelLabel: "Keep draft",
+      workingLabel: "Starting…",
+      tone: "danger",
+      failureTitle: "The draft wasn't replaced",
+      run: async () => {
+        try {
+          await draft.generateAsync();
+        } catch (error) {
+          // Those are fixed in the form, not in the dialog.
+          if (!(error instanceof ApiError && error.detail.fields?.length)) throw error;
+          fieldsRefused = true;
+        }
+      },
+    });
+    if (fieldsRefused) showErrors();
+    else if (replaced) setChosenView(null);
   }
 
   function startFromTemplate() {

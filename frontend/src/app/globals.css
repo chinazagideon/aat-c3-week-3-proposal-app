@@ -14,6 +14,7 @@
   --color-warn: #7a4a00;
   --color-warn-soft: #fdf1da;
   --color-danger: #a32020;
+  --color-danger-strong: #7d1616;
   --color-danger-soft: #fbe9e9;
 }
 
@@ -51,6 +52,21 @@ body {
 }
 
 @layer components {
+  .confirm-dialog::backdrop {
+    background: rgb(23 33 31 / 0.5);
+  }
+  /* The page behind stays where it was. */
+  html:has(.confirm-dialog[open]) {
+    overflow: hidden;
+    scrollbar-gutter: stable;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .confirm-dialog,
+    .confirm-dialog::backdrop,
+    .toast {
+      animation: appear 150ms ease-out;
+    }
+  }
   .prose-proposal > * + * {
     margin-top: 0.75rem;
   }
@@ -71,5 +87,11 @@ body {
   .prose-proposal ol {
     list-style: decimal;
     padding-left: 1.25rem;
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
   }
 }

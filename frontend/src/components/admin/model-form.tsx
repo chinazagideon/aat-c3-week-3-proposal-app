@@ -3,8 +3,9 @@ import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { FailureNotice } from "@/components/ui/notice";
+import { useToast } from "@/components/ui/toast";
 import { api, ApiError, keys, type AiSettings, type AiTask, type ModelChoice } from "@/lib/api";
-import { useUnsavedWarning } from "@/lib/use-unsaved-warning";
+import { useUnsavedWarning } from "@/lib/unsaved";
 
 const TASK: Record<AiTask, string> = {
   extraction: "Reading call notes",
@@ -20,6 +21,7 @@ interface ModelFormProps {
 
 export function ModelForm({ setting, settings }: ModelFormProps) {
   const queryClient = useQueryClient();
+  const toast = useToast();
   const saved: ModelChoice = {
     model: setting.model,
     effort: setting.effort,
@@ -32,7 +34,10 @@ export function ModelForm({ setting, settings }: ModelFormProps) {
 
   const save = useMutation({
     mutationFn: () => api.changeModel(setting.task, choice),
-    onSuccess: (result) => queryClient.setQueryData(keys.aiSettings, result),
+    onSuccess: (result) => {
+      queryClient.setQueryData(keys.aiSettings, result);
+      toast(`Saved the models for ${TASK[setting.task].toLowerCase()}`);
+    },
   });
   const wrong = save.error instanceof ApiError ? (save.error.detail.fields ?? []) : [];
   const errorFor = (field: keyof ModelChoice) => wrong.find((item) => item.field === field)?.message;

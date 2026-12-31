@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { FailureNotice } from "@/components/ui/notice";
 import { api, keys } from "@/lib/api";
-import { useUnsavedWarning } from "@/lib/use-unsaved-warning";
+import { useUnsavedWarning } from "@/lib/unsaved";
 
 const MAX = 100_000;
 const MIN = 20;

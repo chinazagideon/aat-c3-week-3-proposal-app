@@ -2,6 +2,8 @@
 
 import { QueryClient, QueryClientProvider, useIsMutating } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
+import { ConfirmProvider } from "@/components/ui/confirm";
+import { ToastProvider } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
 
 /** While a change is being saved, controls that are off show "working" instead of "not allowed". See globals.css. */
@@ -28,7 +30,9 @@ export function Providers({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={client}>
       <BusyCursor />
-      {children}
+      <ToastProvider>
+        <ConfirmProvider>{children}</ConfirmProvider>
+      </ToastProvider>
     </QueryClientProvider>
   );
 }

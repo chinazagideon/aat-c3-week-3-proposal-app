@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { keys, type Proposal, type ProposalOutline } from "@/lib/api";
 
-/** Runs one change to a saved proposal and shows the result everywhere it appears. */
+/** Runs one change to a saved proposal and shows the result everywhere it appears. Use runAsync in a confirmation. */
 export function useProposalAction<Result extends Proposal | ProposalOutline = Proposal>(
   onDone?: (result: Result) => void,
 ) {
@@ -14,5 +14,5 @@ export function useProposalAction<Result extends Proposal | ProposalOutline = Pr
       onDone?.(result);
     },
   });
-  return { run: mutation.mutate, busy: mutation.isPending, error: mutation.error };
+  return { run: mutation.mutate, runAsync: mutation.mutateAsync, busy: mutation.isPending, error: mutation.error };
 }

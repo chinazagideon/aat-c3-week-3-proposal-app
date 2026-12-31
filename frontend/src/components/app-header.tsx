@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
 import type { Role, User } from "@/lib/api";
 import { roleNames } from "@/lib/labels";
-import { askBeforeLeaving } from "@/lib/use-unsaved-warning";
+import { hasUnsaved, useConfirmLeaving } from "@/lib/unsaved";
 
 const PAGES: { href: string; label: string; roles: Role[] }[] = [
   { href: "/", label: "Proposals", roles: ["SALESPERSON", "APPROVER", "MANAGER"] },
@@ -25,6 +25,8 @@ function isCurrent(href: string, pathname: string) {
 /** One row on wide screens. On narrow ones everything but the name of the app is behind a Menu button. */
 export function AppHeader({ user, onSignOut }: { user: User; onSignOut: () => void }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const confirmLeaving = useConfirmLeaving();
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -37,13 +39,22 @@ export function AppHeader({ user, onSignOut }: { user: User; onSignOut: () => vo
     menuButton.current?.focus();
   }
 
+  /** For a link's onNavigate, which can't wait for an answer: stop it, ask, then go. */
+  async function askFirst(event: { preventDefault: () => void }, href: string) {
+    if (!hasUnsaved()) return;
+    event.preventDefault();
+    if (await confirmLeaving()) router.push(href);
+    // On a narrow screen the link they pressed is hidden again with the menu, so it can't have focus back.
+    else menuButton.current?.focus();
+  }
+
   return (
     <header className="border-b border-line bg-surface" onKeyDown={closeOnEscape}>
       <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-8 px-4 lg:flex-nowrap">
         <Link
           href="/"
           onClick={() => setOpen(false)}
-          onNavigate={askBeforeLeaving}
+          onNavigate={(event) => askFirst(event, "/")}
           className="flex min-h-14 shrink-0 items-center gap-1.5 font-semibold hover:text-brand"
         >
           Koya Talent <span className="font-normal text-muted">Proposals</span>
@@ -74,7 +85,7 @@ export function AppHeader({ user, onSignOut }: { user: User; onSignOut: () => vo
                         href={href}
                         aria-current={current ? (pathname === href ? "page" : "true") : undefined}
                         onClick={() => setOpen(false)}
-                        onNavigate={askBeforeLeaving}
+                        onNavigate={(event) => askFirst(event, href)}
                         className={`flex min-h-11 items-center whitespace-nowrap rounded-md px-3 text-sm font-medium transition-colors lg:min-h-9 ${
                           current ? "bg-brand-soft text-brand-strong" : "text-muted hover:bg-canvas hover:text-ink"
                         }`}
