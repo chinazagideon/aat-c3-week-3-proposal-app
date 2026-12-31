@@ -31,17 +31,21 @@ Fly offers spending alerts but no documented hard cap, so hosting spend must be 
 
 ## 3. People and permissions
 
-This is how the app works today. Section 12 holds the agreed replacement, which is being built in steps.
+This is how the app works today. Section 12 holds the policy it was built from.
 
 | Role | Can do |
 | --- | --- |
 | Salesperson | Create, edit, generate, submit, withdraw and send their own proposals |
 | Approver | Take any proposal from a shared queue, then approve or reject with a comment |
-| Manager | Read every submitted proposal, see who is working on what, and confirm new approvers and managers |
-| Admin | Manage users, model settings and the company library |
+| Manager | Read every submitted proposal, see who is working on what, company sales and the whole audit log, move proposals, and confirm new approvers and managers |
+| Admin | Manage users, model settings and the company library, and read the audit log for these |
 
 - Accounts are seeded, or added by an Admin. There is no public signup. Reviewers get demo credentials.
-- An Admin sees a new password once and passes it on. Suspending or turning off an account, changing its role or resetting its password signs that person out. Admins can't change their own account.
+- Everyone chooses their own password, of 12 characters or more, through a link sent to their account email. New people get one when an Admin adds them. Anyone can ask for one on the sign-in page, and an Admin can send one, but Admins never see a link or a password.
+- A link works once, for an hour. Using it signs the person out everywhere and cancels their other links. So does suspending or turning off the account. The current password keeps working until then.
+- The sign-in page gives the same answer whether or not an account exists, and sends one person at most three waiting links. When email is off, a logged server command makes a link instead.
+- Links aren't stored. The database holds only an ID, and the link adds a signature made with `LINK_SECRET`. The secret part comes after a `#`, which browsers don't send, so it stays out of web server logs.
+- Suspending or turning off an account, or changing its role, signs that person out. Admins can't change their own account.
 - An Admin asks for the Approver or Manager role, and a Manager who isn't involved confirms it within 7 days. The database insists on two different people. Taking a role away needs only an Admin.
 - The first Manager comes from a command run on the server, which is logged. The name it logs is only what was typed.
 - While the owner is working on a proposal, Managers see only the client, owner, status and history. If it was sent back, Managers and the approver who decided can still read that version, but not the rework.
@@ -49,6 +53,9 @@ This is how the app works today. Section 12 holds the agreed replacement, which 
 - An Admin can suspend anyone else at once. Client links keep working. If the person has open work, Managers get an email, and each proposal is on their home page until it is moved or closed.
 - Turning an account off, or taking Salesperson away, is refused while the person has open work: a proposal not sent yet, or a client link that still works. Sent proposals whose links no longer work don't count, and Managers and Approvers can still read them.
 - Managers can only be turned off, or lose the role, while there is another active Manager. An Admin can't change their own account, so one always remains.
+- Managers see the sales numbers for the whole company and for each salesperson. Each proposal counts for whoever owns it now, so a transfer moves its result too. People who left are still listed while they own proposals.
+- The audit log page shows Managers everything. Admins see only accounts, roles, sign-ins, AI settings and the company library. Which events they see is a fixed list, so a new kind stays hidden from them until someone adds it. Someone who is both sees everything.
+- The log page shows names and what changed, never proposal text. A failed sign-in names the account that was tried, or says there is no such account, but not the email typed.
 - Seeing a proposal as an approver never allows changing it, or opening its notes and files. Only its owner can.
 - Nobody can approve a proposal if they have owned it or submitted any revision of it, whatever their roles. The server enforces this. If that leaves no active approver, submitting still works, the salesperson sees a warning, and Managers get an email and an alert on their home page.
 - A Manager can move a proposal to another active salesperson. All its revisions move together, and client links and a waiting approval request carry on. Managers can also turn off any client link.
@@ -227,7 +234,7 @@ The first drafts read well but left out what a client needs to say yes, and what
 
 ## 12. Roles and access policy (agreed 2026-12-30)
 
-**Built so far:** the client contact address, several roles per person, the Manager role with its two-person grants, transfers, and suspending or turning off accounts. Managers can't yet see sales numbers or the full audit log. Everything else here is still to come, and once built it replaces section 3. It is for one small company, up to about 15 users, with no teams, separate companies, custom roles or approval tiers.
+**Built 2026-12-31.** Section 3 says how each part works. This policy is for one small company, up to about 15 users, with no teams, separate companies, custom roles or approval tiers.
 
 **Roles**
 

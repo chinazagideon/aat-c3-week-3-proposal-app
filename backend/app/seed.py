@@ -13,6 +13,7 @@ ACCOUNTS = [
     ("sales@demo.example", "Sam Sales", Role.SALESPERSON),
     ("sales2@demo.example", "Robin Sales", Role.SALESPERSON),
     ("approver@demo.example", "Alex Approver", Role.APPROVER),
+    ("manager@demo.example", "Morgan Manager", Role.MANAGER),
     ("admin@demo.example", "Ade Admin", Role.ADMIN),
 ]
 

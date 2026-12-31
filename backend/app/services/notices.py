@@ -2,15 +2,15 @@
 
 import logging
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import mail
+from app import links, mail
 from app.config import get_settings
 from app.errors import AppError
-from app.models import Job, Proposal, Role, User
+from app.models import Job, PasswordLink, Proposal, Role, User
 from app.services import jobs
 from app.services.involvement import eligible_approvers
 
@@ -32,6 +32,8 @@ SUBJECTS = {
     "role_declined": "A role you asked for was declined",
     "role_removed": "Someone no longer has a role",
     "account_suspended": "A suspended account has proposals that need a new owner",
+    "password_reset": "Choose a new password",
+    "password_first": "Your account is ready. Choose a password",
 }
 MAX_ATTEMPTS = 5
 
@@ -70,13 +72,30 @@ def _about_person(db: Session, job: Job) -> tuple[list[User], str]:
     return list(db.scalars(query)), words
 
 
+def _about_password(db: Session, job: Job) -> tuple[list[User], str]:
+    link = db.get(PasswordLink, uuid.UUID(job.payload["link_id"]))
+    person = db.get_one(User, link.user_id) if link else None
+    if person is None or not person.is_active or link.expires_at <= datetime.now(UTC):
+        return [], ""
+    again = f"If it has run out, ask for another here:\n{_link('/forgot-password')}"
+    ignore = "\n\nIf you didn't ask for this, you can ignore it. Your password stays the same."
+    return [person], (
+        f"Open this link to choose your password. It works once, for an hour.\n{links.password_url(link.id)}"
+        f"\n\n{again}{ignore if link.forgotten else ''}"
+    )
+
+
 def _link(path: str) -> str:
     return get_settings().public_url.rstrip("/") + path
 
 
 def notify(db: Session, job: Job) -> None:
     about = job.payload["about"]
-    people, words = (_about_person if "user_id" in job.payload else _about_proposal)(db, job)
+    if "link_id" in job.payload:
+        read = _about_password
+    else:
+        read = _about_person if "user_id" in job.payload else _about_proposal
+    people, words = read(db, job)
     if get_settings().email_mode == "disabled":
         people = []
     db.commit()

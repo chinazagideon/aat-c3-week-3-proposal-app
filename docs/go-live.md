@@ -17,7 +17,8 @@ This build is for fictional client data only. Everything here must be done befor
 - [ ] Move off Supabase's Free plan, which has no automatic backups.
 - [ ] Connect to the database with `sslmode=verify-full` and Supabase's certificate. `require` encrypts but doesn't check who is answering.
 - [ ] Accept, or remove, the 30-day retention that Claude Opus 5.6 requires.
-- [ ] Let people change their own password. Today an Admin sets it, and so has seen it.
+- [ ] Turn on email before adding real people. Without it, links for choosing a password have to be made on the server.
+- [ ] Have everyone whose password an Admin once set choose a new one, because that Admin has seen it.
 - [ ] Set retention periods for proposals, uploaded text and access logs.
 - [ ] Add automatic detection of names in free text. Today only the names typed in the form are hidden, so a shortened company name gets through.
 - [ ] Remove the demo accounts and the "made-up client details only" notice.

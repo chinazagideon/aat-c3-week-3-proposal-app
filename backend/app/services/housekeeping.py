@@ -4,7 +4,7 @@ from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.models import LinkAccess, LoginFailure, UserSession, WebhookEvent
+from app.models import LinkAccess, LoginFailure, PasswordLink, ResetRequest, UserSession, WebhookEvent
 
 
 def tidy(db: Session) -> None:
@@ -15,5 +15,7 @@ def tidy(db: Session) -> None:
     )
     db.execute(delete(UserSession).where(UserSession.expires_at < now))
     db.execute(delete(LoginFailure).where(LoginFailure.at < now - timedelta(days=1)))
+    db.execute(delete(PasswordLink).where(PasswordLink.expires_at < now))
+    db.execute(delete(ResetRequest).where(ResetRequest.at < now - timedelta(days=1)))
     db.execute(delete(WebhookEvent).where(WebhookEvent.at < now - timedelta(days=30)))
     db.commit()

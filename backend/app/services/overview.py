@@ -23,6 +23,8 @@ from app.schemas import (
     ProposalPage,
     ProposalSummary,
     SalesNumbers,
+    SellerNumbers,
+    TeamNumbers,
 )
 from app.services.access import decided_version, owns, reads_all, visible
 from app.services.involvement import family_id, involved, without_approver
@@ -277,6 +279,23 @@ def _sales_numbers(rows: list[_Row], sent: list[_Row], today: date) -> SalesNumb
     )
 
 
+def _team_numbers(db: Session, rows: list[_Row], today: date) -> TeamNumbers:
+    """Each proposal counts for whoever owns it now, so the people add up to the company."""
+
+    def numbers(some: list[_Row]) -> SalesNumbers:
+        return _sales_numbers(some, _latest_sent(some), today)
+
+    by_owner: dict = defaultdict(list)
+    for row in rows:
+        by_owner[row.proposal.owner_id].append(row)
+    people = [
+        SellerNumbers(name=person.name, sells=sells, numbers=numbers(by_owner[person.id]))
+        for person in db.scalars(select(User).order_by(User.name, User.id))
+        if (sells := person.is_active and Role.SALESPERSON in person.roles) or person.id in by_owner
+    ]
+    return TeamNumbers(company=numbers(rows), people=people)
+
+
 def dashboard(db: Session, user: User) -> DashboardOut:
     """One part for each role they have. Admins don't see proposals, so not their numbers either."""
     now = datetime.now(UTC)
@@ -304,6 +323,7 @@ def dashboard(db: Session, user: User) -> DashboardOut:
         result.attention += [
             _item(row, "owner_away", row.proposal.updated_at) for row in rows if row.proposal.id in left
         ]
+        result.team = _team_numbers(db, rows, now.date())
     if Role.APPROVER in user.roles:
         parts = involved(db, (family_id(row.proposal) for row in pending))
         waiting = [

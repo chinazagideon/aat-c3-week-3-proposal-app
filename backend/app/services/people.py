@@ -1,6 +1,5 @@
 """Accounts, managed by admins. There is no public signup."""
 
-import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -11,9 +10,9 @@ from sqlalchemy.orm import Session
 from app.errors import AppError
 from app.lifecycle import record
 from app.models import AccountState, RequestState, Role, RoleRequest, User
-from app.schemas import NewPassword, PersonIn, PersonOut, PersonRequest, PersonUpdate
-from app.services import leavers, role_requests
-from app.services.auth import hash_password, sign_out
+from app.schemas import AddedOut, PersonIn, PersonOut, PersonRequest, PersonUpdate
+from app.services import leavers, passwords, role_requests
+from app.services.auth import sign_out
 
 # How long an admin still sees that a role was declined, and why.
 DECLINED_SHOWN = timedelta(days=7)
@@ -66,14 +65,13 @@ def _saved(db: Session, person: User) -> PersonOut:
     return _present(db, [person])[0]
 
 
-def add(db: Session, admin: User, details: PersonIn) -> NewPassword:
+def add(db: Session, admin: User, details: PersonIn) -> AddedOut:
     role_requests.lock_people(db)
-    password = secrets.token_urlsafe(15)
     person = User(
         email=details.email.lower(),
         name=details.name,
         roles=details.roles.difference(role_requests.CONTROLLED),
-        password_hash=hash_password(password),
+        password_hash="",
     )
     db.add(person)
     try:
@@ -83,7 +81,10 @@ def add(db: Session, admin: User, details: PersonIn) -> NewPassword:
         raise _problem("EMAIL_TAKEN", "Someone already has an account with this email address.") from None
     record(db, "people.added", actor_id=admin.id, details={"user_id": str(person.id), "roles": person.roles})
     role_requests.sync(db, admin, person, details.roles)
-    return NewPassword(person=_saved(db, person), password=password)
+    not_sent = passwords.cannot_email(person.email)
+    if not_sent is None:
+        passwords.email_link(db, person, admin.id)
+    return AddedOut(person=_saved(db, person), not_sent=not_sent)
 
 
 def _other(db: Session, admin: User, person_id: uuid.UUID) -> User:
@@ -135,6 +136,8 @@ def update(db: Session, admin: User, person_id: uuid.UUID, details: PersonUpdate
             setattr(person, name, after[name])
         if "roles" in changed or not person.is_active:
             sign_out(db, person)
+        if not person.is_active:
+            passwords.cancel(db, person)
         record(
             db,
             "people.changed",
@@ -154,10 +157,20 @@ def update(db: Session, admin: User, person_id: uuid.UUID, details: PersonUpdate
     return _saved(db, person)
 
 
-def reset_password(db: Session, admin: User, person_id: uuid.UUID) -> NewPassword:
+def send_link(db: Session, admin: User, person_id: uuid.UUID) -> None:
+    """Their password stays as it is until they use the link."""
     person = _other(db, admin, person_id)
-    password = secrets.token_urlsafe(15)
-    person.password_hash = hash_password(password)
-    sign_out(db, person)
-    record(db, "people.password_reset", actor_id=admin.id, details={"user_id": str(person.id)})
-    return NewPassword(person=_saved(db, person), password=password)
+    if not person.is_active:
+        raise _problem("ACCOUNT_OFF", "This account is suspended or turned off. Turn it on first.")
+    if why := passwords.cannot_email(person.email):
+        raise _problem(
+            "LINK_NOT_SENT",
+            {
+                "email_off": "Email isn't set up yet, so no link was sent.",
+                "address_refused": "We can't email this address. It's made up, or not on the approved list.",
+            }[why]
+            + " Someone with server access can make a link instead.",
+        )
+    passwords.email_link(db, person, admin.id)
+    record(db, "people.link_sent", actor_id=admin.id, details={"user_id": str(person.id)})
+    db.commit()

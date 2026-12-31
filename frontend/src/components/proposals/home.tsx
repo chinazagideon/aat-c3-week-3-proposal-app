@@ -8,7 +8,7 @@ import { Button, buttonClass } from "@/components/ui/button";
 import { Chevron } from "@/components/ui/chevron";
 import { FailureNotice } from "@/components/ui/notice";
 import { Badge } from "@/components/ui/status-badge";
-import { api, keys, type Attention, type Dashboard } from "@/lib/api";
+import { api, keys, type Attention, type Dashboard, type SalesNumbers as Sales } from "@/lib/api";
 import { formatDate, formatHours, formatTime, REASON } from "@/lib/labels";
 import { ProposalList } from "./proposal-list";
 
@@ -56,11 +56,21 @@ function Overview({ showOwner }: { showOwner: boolean }) {
     );
   }
   if (!dashboard.data) return <p className="text-muted">Loading…</p>;
-  const { attention, sales, approvals } = dashboard.data;
+  const { attention, sales, approvals, team } = dashboard.data;
   return (
     <>
       <NeedsAttention items={attention} showOwner={showOwner} />
-      {sales && <SalesNumbers numbers={sales} />}
+      {sales && (
+        <NumbersSection title={team ? "Your sales" : undefined}>
+          <SalesNumbers numbers={sales} />
+        </NumbersSection>
+      )}
+      {team && (
+        <NumbersSection title="Company sales">
+          <SalesNumbers numbers={team.company} />
+          <BySalesperson people={team.people} />
+        </NumbersSection>
+      )}
       {approvals && (
         <Numbers>
           <Tile label="Waiting for a decision" value={String(approvals.waiting)} />
@@ -161,18 +171,76 @@ function NeedsAttention({ items, showOwner }: { items: Attention[]; showOwner: b
   );
 }
 
-function SalesNumbers({ numbers }: { numbers: NonNullable<Dashboard["sales"]> }) {
-  const { open_values: open, open_without_value: ranges, won, lost, hours_to_send: hours } = numbers;
-  const decided = won + lost;
+/** Needs a title only when there is more than one on the page. */
+function NumbersSection({ title, children }: { title?: string; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="space-y-3">
+      {title && <h2 className="text-lg font-semibold">{title}</h2>}
+      {children}
+    </section>
+  );
+}
+
+/** Values in different currencies are never added together. */
+function openOffers({ open_values: open, open_without_value: ranges }: Sales) {
   const priced = open.reduce((sum, value) => sum + value.count, 0);
+  return {
+    value: open.length > 0 ? open.map((value) => value.text).join(" + ") : ranges > 0 ? "No fixed price" : "None",
+    note: [priced > 0 && `${priced} with a price`, ranges > 0 && `${ranges} without a fixed price`]
+      .filter(Boolean)
+      .join(", "),
+  };
+}
+
+function BySalesperson({ people }: { people: NonNullable<Dashboard["team"]>["people"] }) {
+  if (people.length === 0) return null;
+  return (
+    <details>
+      <summary className="cursor-pointer text-sm font-medium text-brand">By salesperson</summary>
+      <ul className="mt-3 divide-y divide-line rounded-md border border-line bg-surface text-sm">
+        {people.map(({ name, sells, numbers }, index) => {
+          const { value, note } = openOffers(numbers);
+          const decided = numbers.won + numbers.lost;
+          return (
+            // Two people can share a name.
+            <li key={index} className="space-y-2 px-4 py-3">
+              <p className="wrap-anywhere font-medium">
+                {name}
+                {!sells && <span className="font-normal text-muted"> (not selling now)</span>}
+              </p>
+              <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-3">
+                <Figure label="Open offers" value={note ? `${value} (${note})` : value} />
+                <Figure label="Won" value={decided > 0 ? `${numbers.won} of ${decided}` : "No data yet"} />
+                <Figure
+                  label="Usual time to send"
+                  value={numbers.hours_to_send === null ? "No data yet" : formatHours(numbers.hours_to_send)}
+                />
+              </dl>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}
+
+function Figure({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <dt className="text-muted">{label}</dt>
+      <dd className="wrap-anywhere tabular-nums">{value}</dd>
+    </div>
+  );
+}
+
+function SalesNumbers({ numbers }: { numbers: Sales }) {
+  const { won, lost, hours_to_send: hours } = numbers;
+  const decided = won + lost;
   return (
     <Numbers>
       <Tile
         label="Open offers"
-        value={open.length > 0 ? open.map((value) => value.text).join(" + ") : ranges > 0 ? "No fixed price" : "None"}
-        note={[priced > 0 && `${priced} with a price`, ranges > 0 && `${ranges} without a fixed price`]
-          .filter(Boolean)
-          .join(", ")}
+        {...openOffers(numbers)}
       />
       <Tile
         label="Won"

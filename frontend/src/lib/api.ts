@@ -276,16 +276,20 @@ export interface Attention {
   valid_until: string | null;
 }
 
+export interface SalesNumbers {
+  open_values: { currency: Currency; text: string; count: number }[];
+  open_without_value: number;
+  won: number;
+  lost: number;
+  hours_to_send: number | null;
+}
+
 export interface Dashboard {
   attention: Attention[];
-  sales: {
-    open_values: { currency: Currency; text: string; count: number }[];
-    open_without_value: number;
-    won: number;
-    lost: number;
-    hours_to_send: number | null;
-  } | null;
+  sales: SalesNumbers | null;
   approvals: { waiting: number; hours_to_decide: number | null } | null;
+  /** For managers. Each proposal counts for whoever owns it now. */
+  team: { company: SalesNumbers; people: { name: string; sells: boolean; numbers: SalesNumbers }[] } | null;
 }
 
 export interface HistoryEntry {
@@ -298,6 +302,39 @@ export interface HistoryEntry {
   correlation_id: string;
   moved_from: string | null;
   moved_to: string | null;
+}
+
+export type LogKind = "all" | "proposals" | "accounts" | "sign_in" | "settings";
+
+export interface LogEntry {
+  id: number;
+  at: string;
+  event: string;
+  /** Null for the app itself, the server, or someone who wasn't signed in. */
+  actor_name: string | null;
+  /** Whose account it was about. */
+  about_name: string | null;
+  proposal: { id: string; company_name: string } | null;
+  moved_from: string | null;
+  moved_to: string | null;
+  details: {
+    role?: Role;
+    roles?: Role[];
+    changed?: string[];
+    state?: AccountState;
+    by?: string;
+    reason?: string;
+    task?: AiTask;
+    before?: Partial<ModelChoice>;
+    after?: Partial<ModelChoice>;
+    outcome?: Outcome | null;
+  };
+}
+
+export interface LogPage {
+  items: LogEntry[];
+  next_before: number | null;
+  people: { id: string; name: string }[];
 }
 
 export interface ModelChoice {
@@ -335,6 +372,8 @@ export type AccountState = "ACTIVE" | "SUSPENDED" | "OFF";
 
 export interface Person extends User {
   state: AccountState;
+  /** False until they first choose one. */
+  has_password: boolean;
   created_at: string;
   /** Roles a manager must confirm first, or declined lately. */
   requests: {
@@ -359,10 +398,10 @@ export interface RoleRequest {
   can_decide: boolean;
 }
 
-/** The password can't be seen again after this. */
-export interface NewPassword {
+export interface Added {
   person: Person;
-  password: string;
+  /** Why no link was emailed. The account exists all the same. */
+  not_sent: "email_off" | "address_refused" | null;
 }
 
 export class ApiError extends Error {
@@ -465,6 +504,10 @@ export const api = {
     request<Proposal>("POST", `/proposals/${id}/conflicts/${field}`, { version, use }),
   me: () => request<User>("GET", "/auth/me"),
   login: (email: string, password: string) => request<User>("POST", "/auth/login", { email, password }),
+  forgotPassword: (email: string) => request<void>("POST", "/auth/forgot", { email }),
+  /** Whose password a link sets. Sent in the body, so the link stays out of the logs. */
+  passwordLink: (token: string) => request<{ email: string }>("POST", "/auth/password-link", { token }),
+  choosePassword: (token: string, password: string) => request<void>("POST", "/auth/password", { token, password }),
   logout: () => request<void>("POST", "/auth/logout"),
   proposals: (offset: number, view: ListView, words: string) =>
     request<ProposalPage>("GET", `/proposals?${new URLSearchParams({ offset: String(offset), view, q: words })}`),
@@ -516,13 +559,19 @@ export const api = {
   changeModel: (task: AiTask, choice: ModelChoice) => request<AiSettings>("PUT", `/admin/ai/${task}`, choice),
   people: () => request<Person[]>("GET", "/admin/people"),
   addPerson: (details: Pick<Person, "email" | "name" | "roles">) =>
-    request<NewPassword>("POST", "/admin/people", details),
+    request<Added>("POST", "/admin/people", details),
   updatePerson: ({ id, name, roles, state }: Pick<Person, "id" | "name" | "roles" | "state">) =>
     request<Person>("PUT", `/admin/people/${id}`, { name, roles, state }),
   roleRequests: () => request<RoleRequest[]>("GET", "/manager/role-requests"),
   decideRole: (id: string, decision: "confirm" | "decline", reason: string) =>
     request<RoleRequest[]>("POST", `/manager/role-requests/${id}/decision`, { decision, reason }),
-  resetPassword: (id: string) => request<NewPassword>("POST", `/admin/people/${id}/password`),
+  sendPasswordLink: (id: string) => request<void>("POST", `/admin/people/${id}/password-link`),
+  auditLog: (kind: LogKind, person: string, before: number | null) => {
+    const query = new URLSearchParams({ kind });
+    if (person) query.set("person", person);
+    if (before !== null) query.set("before", String(before));
+    return request<LogPage>("GET", `/audit-log?${query}`);
+  },
   clientPdf: (token: string) => `/public/proposals/${token}/pdf`,
 };
 
@@ -543,5 +592,6 @@ export const keys = {
   aiSettings: ["ai-settings"] as const,
   people: ["people"] as const,
   roleRequests: ["role-requests"] as const,
+  auditLog: (kind: LogKind, person: string) => ["audit-log", kind, person] as const,
   submission: (id: string) => ["submission", id] as const,
 };

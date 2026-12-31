@@ -94,8 +94,8 @@ def clean(database):
         connection.execute(text("ALTER TABLE audit_log DISABLE TRIGGER audit_log_append_only"))
         connection.execute(
             text(
-                "TRUNCATE users, proposals, login_failures, audit_log, ai_usage, provider_health, "
-                "webhook_events RESTART IDENTITY CASCADE"
+                "TRUNCATE users, proposals, login_failures, reset_requests, audit_log, ai_usage, "
+                "provider_health, webhook_events RESTART IDENTITY CASCADE"
             )
         )
         connection.execute(text("ALTER TABLE audit_log ENABLE TRIGGER audit_log_append_only"))

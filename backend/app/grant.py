@@ -48,7 +48,7 @@ def grant(db: Session, email: str, role: Role, by: str, reason: str) -> User | N
     return person
 
 
-def _words(value: str) -> str:
+def words(value: str) -> str:
     if not (value := value.strip()):
         raise argparse.ArgumentTypeError("can't be blank")
     return value
@@ -58,8 +58,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m app.grant", description="Give someone a role.")
     parser.add_argument("email")
     parser.add_argument("role", choices=ROLES)
-    parser.add_argument("--by", required=True, type=_words, help="who is running this")
-    parser.add_argument("--reason", required=True, type=_words)
+    parser.add_argument("--by", required=True, type=words, help="who is running this")
+    parser.add_argument("--reason", required=True, type=words)
     args = parser.parse_args()
     with SessionLocal() as db:
         person = grant(db, args.email, ROLES[args.role], args.by, args.reason)

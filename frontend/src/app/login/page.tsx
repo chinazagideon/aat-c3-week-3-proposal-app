@@ -1,7 +1,9 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
+import Link from "next/link";
 import { useState, type SubmitEvent } from "react";
+import { AuthPage, authLinkClass } from "@/components/auth-page";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { FailureNotice } from "@/components/ui/notice";
@@ -23,11 +25,7 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-6 px-4 py-12">
-      <div className="space-y-1">
-        <p className="text-sm font-medium text-brand">Koya Talent</p>
-        <h1 className="text-2xl font-semibold">Sign in to Proposals</h1>
-      </div>
+    <AuthPage title="Sign in to Proposals">
       {login.error && <FailureNotice title="You're not signed in" error={login.error} />}
       <form onSubmit={submit} className="space-y-4">
         <Field label="Email">
@@ -58,6 +56,9 @@ export default function LoginPage() {
           {login.isPending || login.isSuccess ? "Signing in…" : "Sign in"}
         </Button>
       </form>
-    </main>
+      <Link href="/forgot-password" className={authLinkClass}>
+        Forgot your password?
+      </Link>
+    </AuthPage>
   );
 }

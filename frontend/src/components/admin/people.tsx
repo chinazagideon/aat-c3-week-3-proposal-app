@@ -1,26 +1,32 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { AdminOnly } from "@/components/admin/admin-only";
 import { useUser } from "@/components/signed-in";
 import { Button } from "@/components/ui/button";
+import { Chevron } from "@/components/ui/chevron";
 import { useConfirm } from "@/components/ui/confirm";
 import { Field } from "@/components/ui/field";
 import { FailureNotice, Notice } from "@/components/ui/notice";
+import { Badge } from "@/components/ui/status-badge";
 import { useToast } from "@/components/ui/toast";
-import { api, ApiError, keys, type AccountState, type NewPassword, type Person, type Role } from "@/lib/api";
+import { api, ApiError, keys, type AccountState, type Person, type Role } from "@/lib/api";
 import { formatTime, ROLE, roleNames } from "@/lib/labels";
+import { useUnsavedWarning } from "@/lib/unsaved";
 
 const ROLES = Object.keys(ROLE) as Role[];
 /** Getting one of these back takes a manager. */
 const CONFIRMED_ROLES: Role[] = ["APPROVER", "MANAGER"];
-const PASSWORD_READY = "The password is at the top of this page";
+const NOT_SENT = {
+  email_off: "Email isn't set up yet.",
+  address_refused: "We can't email this address. It's made up, or not on the approved list.",
+};
 
 export function People() {
   return (
     <AdminOnly>
-      <h1 className="text-2xl font-semibold">People</h1>
+      <AddPerson />
       <Accounts />
     </AdminOnly>
   );
@@ -28,7 +34,6 @@ export function People() {
 
 function Accounts() {
   const people = useQuery({ queryKey: keys.people, queryFn: api.people, refetchOnMount: "always" });
-  const [shown, setShown] = useState<NewPassword | null>(null);
   if (people.error) {
     return (
       <FailureNotice
@@ -39,47 +44,54 @@ function Accounts() {
     );
   }
   if (!people.data) return <p className="text-muted">Loading…</p>;
+  const off = people.data.filter((person) => person.state === "OFF");
   return (
-    <div className="space-y-8">
-      {shown && (
-        <Notice
-          tone="info"
-          title={`Password for ${shown.person.name}`}
-          action={
-            <Button variant="secondary" onClick={() => setShown(null)}>
-              Done
-            </Button>
-          }
-        >
-          <p>
-            <code className="select-all break-all text-base">{shown.password}</code>
-          </p>
-          <p>Pass it on privately. You can&apos;t see it again, but you can make a new one.</p>
-        </Notice>
+    <>
+      <PersonList people={people.data.filter((person) => person.state !== "OFF")} />
+      {off.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-sm font-medium text-brand">Turned off ({off.length})</summary>
+          <div className="mt-3">
+            <PersonList people={off} />
+          </div>
+        </details>
       )}
-      <ul className="divide-y divide-line rounded-md border border-line bg-surface">
-        {people.data.map((person) => (
-          <PersonRow key={person.id} person={person} onPassword={setShown} />
-        ))}
-      </ul>
-      <AddPerson onAdded={setShown} />
-    </div>
+    </>
   );
 }
 
-function PersonRow({ person, onPassword }: { person: Person; onPassword: (made: NewPassword) => void }) {
+function PersonList({ people }: { people: Person[] }) {
+  return (
+    <ul className="divide-y divide-line rounded-md border border-line bg-surface">
+      {people.map((person) => (
+        <PersonRow key={person.id} person={person} />
+      ))}
+    </ul>
+  );
+}
+
+/** One line each. The rest opens when it's wanted. */
+
+function PersonRow({ person }: { person: Person }) {
   const queryClient = useQueryClient();
   const confirm = useConfirm();
   const toast = useToast();
+  const panelId = useId();
+  const [open, setOpen] = useState(false);
+  // Null until they tick something, so it follows what is saved.
+  const [draft, setDraft] = useState<Role[] | null>(null);
   const own = useUser().id === person.id;
   const refresh = () => queryClient.invalidateQueries({ queryKey: keys.people });
   const update = useMutation({ mutationFn: api.updatePerson, onSettled: refresh });
-  const reset = useMutation({ mutationFn: () => api.resetPassword(person.id), onSuccess: onPassword });
-  const busy = update.isPending || reset.isPending;
+  const busy = update.isPending;
   const waiting = person.requests.filter((request) => request.state === "PENDING");
   const declined = person.requests.filter((request) => request.state === "DECLINED");
   // A role that waits for a manager counts as ticked, so other changes don't take the request back.
   const ticked = [...person.roles, ...waiting.map((request) => request.role)];
+
+  const chosen = draft ?? ticked;
+  const changed = chosen.length !== ticked.length || chosen.some((role) => !ticked.includes(role));
+  useUnsavedWarning(changed);
 
   const setState = (state: AccountState) => ({ ...person, roles: ticked, state });
 
@@ -111,108 +123,154 @@ function PersonRow({ person, onPassword }: { person: Person; onPassword: (made: 
       run: () => update.mutateAsync(setState("OFF")),
     });
   }
-  function newPassword() {
+  function sendLink() {
     void confirm({
-      title: `Make a new password for ${person.name}?`,
-      body: <p>The old one stops working now.</p>,
-      confirmLabel: "Make new password",
-      workingLabel: "Making it…",
-      tone: "danger",
-      failureTitle: "The password wasn't changed",
-      success: PASSWORD_READY,
-      run: () => reset.mutateAsync(),
+      title: `Email ${person.name} a password link?`,
+      body: (
+        <p className="wrap-anywhere">
+          It goes to {person.email}, works once and lasts an hour.
+          {person.has_password && " Their current password keeps working until they choose a new one."}
+        </p>
+      ),
+      confirmLabel: "Send link",
+      workingLabel: "Sending…",
+      failureTitle: "No link was sent",
+      success: `A link is on its way to ${person.name}`,
+      run: () => api.sendPasswordLink(person.id),
     });
   }
-  function changeRoles(roles: Role[]) {
-    const lost = person.roles.find((role) => CONFIRMED_ROLES.includes(role) && !roles.includes(role));
-    if (!lost) {
-      update.mutate({ ...person, roles });
+  function saveRoles() {
+    const roles = chosen;
+    const lost = person.roles.filter((role) => CONFIRMED_ROLES.includes(role) && !roles.includes(role));
+    const asked = roles.some((role) => CONFIRMED_ROLES.includes(role) && !ticked.includes(role));
+    const saved = asked ? `Saved. ${person.name}'s new role waits for a manager` : `${person.name}'s roles are saved`;
+    if (lost.length === 0) {
+      update.mutate(
+        { ...person, roles },
+        {
+          onSuccess: () => {
+            setDraft(null);
+            toast(saved);
+          },
+        },
+      );
       return;
     }
+    const names = lost.map((role) => ROLE[role]).join(" and ");
     void confirm({
-      title: `Remove the ${ROLE[lost]} role from ${person.name}?`,
+      title: `Remove ${names} from ${person.name}?`,
       body: <p>This takes effect now. To give it back, a manager has to confirm it.</p>,
-      confirmLabel: "Remove role",
-      workingLabel: "Removing…",
+      confirmLabel: "Save roles",
+      workingLabel: "Saving…",
       tone: "danger",
       failureTitle: "This wasn't changed",
-      success: `${person.name} no longer has the ${ROLE[lost]} role`,
-      run: () => update.mutateAsync({ ...person, roles }),
+      success: saved,
+      run: async () => {
+        await update.mutateAsync({ ...person, roles });
+        setDraft(null);
+      },
     });
   }
 
   return (
-    <li className="space-y-3 px-4 py-3">
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        <div className="min-w-0">
-          <p className="break-words font-medium">
-            {person.name}
-            {own && <span className="font-normal text-muted"> (you)</span>}
-            {person.state === "SUSPENDED" && <span className="font-normal text-warn"> (suspended)</span>}
-            {person.state === "OFF" && <span className="font-normal text-muted"> (turned off)</span>}
+    <li>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen(!open)}
+        className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-canvas"
+      >
+        <span className="grid min-w-0 flex-1 items-center gap-x-6 gap-y-1 sm:grid-cols-[minmax(0,3fr)_minmax(0,3fr)_minmax(0,2fr)]">
+          <span className="min-w-0">
+            <span className="wrap-anywhere block font-medium">
+              {person.name}
+              {own && <span className="font-normal text-muted"> (you)</span>}
+            </span>
+            <span className="wrap-anywhere block text-sm text-muted">{person.email}</span>
+          </span>
+          <span className="text-sm">{roleNames(person.roles) || "No role yet"}</span>
+          <span className="flex flex-wrap gap-1.5 max-sm:empty:hidden sm:justify-end">
+            {changed && !open && <Badge label="Not saved" tone="warn" />}
+            {person.state === "SUSPENDED" && <Badge label="Suspended" tone="danger" />}
+            {person.state === "ACTIVE" && !person.has_password && <Badge label="No password yet" tone="neutral" />}
+            {waiting.length > 0 && <Badge label="Waiting for a manager" tone="warn" />}
+          </span>
+        </span>
+        <Chevron open={open} />
+      </button>
+      <div id={panelId} hidden={!open} className="space-y-4 border-t border-line px-4 py-4">
+        {waiting.map((request) => (
+          <p key={request.role} className="text-sm text-warn">
+            {ROLE[request.role]} is waiting for a manager to confirm, until {formatTime(request.expires_at)}.
           </p>
-          <p className="break-all text-sm text-muted">{person.email}</p>
-        </div>
+        ))}
+        {declined.map((request) => (
+          <p key={request.role} className="wrap-anywhere text-sm text-muted">
+            {ROLE[request.role]} was declined by {request.decided_by}: {request.reason}
+          </p>
+        ))}
         {own ? (
-          <span className="text-sm text-muted">{roleNames(person.roles) || "No role"}. Another admin can change your account.</span>
+          <p className="text-sm text-muted">Another admin can change your account.</p>
         ) : (
-          <div className="flex flex-wrap items-center gap-2">
-            <Roles
-              legend={`Roles of ${person.name}`}
-              legendHidden
-              value={ticked}
-              disabled={busy}
-              onChange={changeRoles}
-            />
-            <Button variant="quiet" disabled={busy} onClick={newPassword}>
-              New password
-            </Button>
-            {person.state === "ACTIVE" ? (
-              <Button variant="quiet" disabled={busy} onClick={suspend}>
-                Suspend
-              </Button>
-            ) : (
-              <Button variant="quiet" disabled={busy} onClick={turnOn}>
-                Turn on
-              </Button>
+          <>
+            <Roles legend="Roles" value={chosen} disabled={busy} onChange={setDraft} />
+            {changed && (
+              <div className="space-y-2">
+                <p className="text-sm text-muted">
+                  Approver and Manager start once a manager confirms them. Other changes are immediate, and sign them out.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button disabled={busy} onClick={saveRoles}>
+                    {busy ? "Saving…" : "Save roles"}
+                  </Button>
+                  <Button variant="secondary" disabled={busy} onClick={() => setDraft(null)}>
+                    Cancel
+                  </Button>
+                </div>
+              </div>
             )}
-            {person.state !== "OFF" && (
-              <Button variant="quiet" disabled={busy} onClick={turnOff}>
-                Turn off
-              </Button>
-            )}
-          </div>
+            {update.error && <FailureNotice title="This wasn't changed" error={update.error} />}
+            <div className="flex flex-wrap gap-2 border-t border-line pt-4">
+              {person.state === "ACTIVE" ? (
+                <>
+                  <Button variant="secondary" disabled={busy} onClick={sendLink}>
+                    Send password link
+                  </Button>
+                  <Button variant="secondary" disabled={busy} onClick={suspend}>
+                    Suspend
+                  </Button>
+                </>
+              ) : (
+                <Button variant="secondary" disabled={busy} onClick={turnOn}>
+                  Turn on
+                </Button>
+              )}
+              {person.state !== "OFF" && (
+                <Button variant="secondary" disabled={busy} onClick={turnOff}>
+                  Turn off account
+                </Button>
+              )}
+            </div>
+          </>
         )}
       </div>
-      {waiting.map((request) => (
-        <p key={request.role} className="text-sm text-warn">
-          {ROLE[request.role]} is waiting for a manager to confirm, until {formatTime(request.expires_at)}.
-        </p>
-      ))}
-      {declined.map((request) => (
-        <p key={request.role} className="break-words text-sm text-muted">
-          {ROLE[request.role]} was declined by {request.decided_by}: {request.reason}
-        </p>
-      ))}
-      {update.error && <FailureNotice title="This wasn't changed" error={update.error} />}
-      {reset.error && <FailureNotice title="The password wasn't changed" error={reset.error} />}
     </li>
   );
 }
 
 interface RolesProps {
   legend: string;
-  legendHidden?: boolean;
   value: Role[];
   disabled?: boolean;
   onChange: (roles: Role[]) => void;
 }
 
 /** Any mix of roles, but never none: the last one ticked stays ticked. */
-function Roles({ legend, legendHidden, value, disabled, onChange }: RolesProps) {
+function Roles({ legend, value, disabled, onChange }: RolesProps) {
   return (
     <fieldset className="space-y-1">
-      <legend className={legendHidden ? "sr-only" : "text-sm font-medium"}>{legend}</legend>
+      <legend className="text-sm font-medium">{legend}</legend>
       <div className="flex flex-wrap gap-x-4">
         {ROLES.map((role) => {
           const held = value.includes(role);
@@ -236,19 +294,29 @@ function Roles({ legend, legendHidden, value, disabled, onChange }: RolesProps) 
 
 const BLANK = { name: "", email: "", roles: ["SALESPERSON"] as Role[] };
 
-function AddPerson({ onAdded }: { onAdded: (made: NewPassword) => void }) {
+function AddPerson() {
   const queryClient = useQueryClient();
   const toast = useToast();
+  const [open, setOpen] = useState(false);
   const [details, setDetails] = useState(BLANK);
+  const headingId = useId();
+  const opener = useRef<HTMLButtonElement>(null);
   const add = useMutation({
     mutationFn: () => api.addPerson(details),
-    onSuccess: (made) => {
-      setDetails(BLANK);
-      onAdded(made);
-      toast(`${made.person.name} was added. ${PASSWORD_READY}`);
+    onSuccess: ({ person, not_sent }) => {
+      close();
+      if (!not_sent) toast(`${person.name} was added. A link to choose a password is on its way`);
       void queryClient.invalidateQueries({ queryKey: keys.people });
     },
   });
+
+  function close() {
+    setOpen(false);
+    setDetails(BLANK);
+    // The form that had focus is gone.
+    requestAnimationFrame(() => opener.current?.focus());
+  }
+
   const wrong = add.error instanceof ApiError ? (add.error.detail.fields ?? []) : [];
   const errorFor = (field: string) => (wrong.some((item) => item.field === field) ? "Check this." : undefined);
 
@@ -258,41 +326,72 @@ function AddPerson({ onAdded }: { onAdded: (made: NewPassword) => void }) {
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4">
-      <h2 className="text-lg font-semibold">Add a person</h2>
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Field label="Name" error={errorFor("name")}>
-          {(control) => (
-            <input
-              {...control}
-              required
-              maxLength={200}
-              autoComplete="off"
-              value={details.name}
-              onChange={(event) => setDetails({ ...details, name: event.target.value })}
-            />
-          )}
-        </Field>
-        <Field label="Email" error={errorFor("email")}>
-          {(control) => (
-            <input
-              {...control}
-              type="email"
-              required
-              maxLength={254}
-              autoComplete="off"
-              value={details.email}
-              onChange={(event) => setDetails({ ...details, email: event.target.value })}
-            />
-          )}
-        </Field>
-        <Roles legend="Roles" value={details.roles} onChange={(roles) => setDetails({ ...details, roles })} />
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold">People</h1>
+        {!open && (
+          <Button
+            ref={opener}
+            onClick={() => {
+              add.reset();
+              setOpen(true);
+            }}
+          >
+            Add person
+          </Button>
+        )}
       </div>
-      <p className="text-sm text-muted">Approver and Manager start once a manager confirms them. Taking a role away is immediate.</p>
-      {add.error && <FailureNotice title="The account wasn't added" error={add.error} />}
-      <Button type="submit" disabled={add.isPending}>
-        {add.isPending ? "Adding…" : "Add person"}
-      </Button>
-    </form>
+      {add.data?.not_sent && (
+        <Notice tone="warn" title={`${add.data.person.name} was added, but no password link was sent`}>
+          <p>{NOT_SENT[add.data.not_sent]} Someone with server access can make a link instead.</p>
+        </Notice>
+      )}
+      {open && (
+        <form onSubmit={submit} aria-labelledby={headingId} className="space-y-4 rounded-md border border-line bg-surface px-5 py-4">
+          <h2 id={headingId} className="text-lg font-semibold">
+            Add a person
+          </h2>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Name" error={errorFor("name")}>
+              {(control) => (
+                <input
+                  {...control}
+                  autoFocus
+                  required
+                  maxLength={200}
+                  autoComplete="off"
+                  value={details.name}
+                  onChange={(event) => setDetails({ ...details, name: event.target.value })}
+                />
+              )}
+            </Field>
+            <Field label="Email" error={errorFor("email")}>
+              {(control) => (
+                <input
+                  {...control}
+                  type="email"
+                  required
+                  maxLength={254}
+                  autoComplete="off"
+                  value={details.email}
+                  onChange={(event) => setDetails({ ...details, email: event.target.value })}
+                />
+              )}
+            </Field>
+          </div>
+          <Roles legend="Roles" value={details.roles} onChange={(roles) => setDetails({ ...details, roles })} />
+          <p className="text-sm text-muted">They get an email with a link to choose their password. Approver and Manager start once a manager confirms them.</p>
+          {add.error && <FailureNotice title="The account wasn't added" error={add.error} />}
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={add.isPending}>
+              {add.isPending ? "Adding…" : "Add person"}
+            </Button>
+            <Button variant="secondary" disabled={add.isPending} onClick={close}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      )}
+    </>
   );
 }

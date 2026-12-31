@@ -136,6 +136,25 @@ class LoginIn(BaseModel):
     password: Annotated[str, StringConstraints(max_length=256)]
 
 
+class ForgotIn(BaseModel):
+    email: Email
+
+
+class LinkIn(BaseModel):
+    token: Annotated[str, StringConstraints(max_length=200)]
+
+
+class LinkOut(BaseModel):
+    """Whose password the link sets."""
+
+    model_config = ConfigDict(from_attributes=True)
+    email: str
+
+
+class ChooseIn(LinkIn):
+    password: Annotated[str, StringConstraints(min_length=12, max_length=256)]
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
@@ -456,7 +475,7 @@ class MoneyOut(BaseModel):
 
 
 class SalesNumbers(BaseModel):
-    """One salesperson's own proposals. Only the latest version sent counts."""
+    """One salesperson's proposals, or everyone's. Only the latest version sent counts."""
 
     open_values: list[MoneyOut]
     # Open too, but priced as a range, so they can't be added up.
@@ -464,6 +483,18 @@ class SalesNumbers(BaseModel):
     won: int
     lost: int
     hours_to_send: float | None
+
+
+class SellerNumbers(BaseModel):
+    name: str
+    # False once they left or stopped selling. What they still own counts all the same.
+    sells: bool
+    numbers: SalesNumbers
+
+
+class TeamNumbers(BaseModel):
+    company: SalesNumbers
+    people: list[SellerNumbers]
 
 
 class ApprovalNumbers(BaseModel):
@@ -475,6 +506,8 @@ class DashboardOut(BaseModel):
     attention: list[AttentionOut]
     sales: SalesNumbers | None = None
     approvals: ApprovalNumbers | None = None
+    # For managers.
+    team: TeamNumbers | None = None
 
 
 class AuditOut(BaseModel):
@@ -489,6 +522,38 @@ class AuditOut(BaseModel):
     # Only on a move to another salesperson.
     moved_from: str | None
     moved_to: str | None
+
+
+class LogPerson(BaseModel):
+    id: UUID
+    name: str
+
+
+class LogProposal(BaseModel):
+    id: UUID
+    company_name: str
+
+
+class LogEntry(BaseModel):
+    id: int
+    at: datetime
+    event: str
+    # Who did it. Empty for the app itself, the server, or someone who wasn't signed in.
+    actor_name: str | None
+    # Whose account it was about.
+    about_name: str | None
+    # Empty too when it was deleted since.
+    proposal: LogProposal | None
+    moved_from: str | None
+    moved_to: str | None
+    details: dict[str, Any]
+
+
+class LogPage(BaseModel):
+    items: list[LogEntry]
+    next_before: int | None
+    # Everyone, to choose from.
+    people: list[LogPerson]
 
 
 class ModelChoice(BaseModel):
@@ -551,6 +616,7 @@ class PersonRequest(BaseModel):
 
 class PersonOut(UserOut):
     state: AccountState
+    has_password: bool
     created_at: datetime
     requests: list[PersonRequest] = []
 
@@ -601,8 +667,7 @@ class PersonUpdate(BaseModel):
     state: AccountState
 
 
-class NewPassword(BaseModel):
-    """The only time this password can be seen."""
-
+class AddedOut(BaseModel):
     person: PersonOut
-    password: str
+    # Why no link was emailed. The account exists all the same.
+    not_sent: Literal["email_off", "address_refused"] | None

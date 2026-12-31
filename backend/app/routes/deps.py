@@ -42,6 +42,15 @@ def current_manager(user: CurrentUser) -> User:
 Manager = Annotated[User, Depends(current_manager)]
 
 
+def current_log_reader(user: CurrentUser) -> User:
+    if not {Role.MANAGER, Role.ADMIN}.intersection(user.roles):
+        raise AppError("FORBIDDEN", "Only managers and admins can do this.", status=403, stage="auth")
+    return user
+
+
+LogReader = Annotated[User, Depends(current_log_reader)]
+
+
 def client_ip(request: Request) -> str:
     header = get_settings().client_ip_header
     if header and (value := request.headers.get(header)):

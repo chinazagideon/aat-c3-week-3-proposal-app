@@ -4,14 +4,10 @@ import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { FailureNotice } from "@/components/ui/notice";
 import { useToast } from "@/components/ui/toast";
-import { api, ApiError, keys, type AiSettings, type AiTask, type ModelChoice } from "@/lib/api";
+import { api, ApiError, keys, type AiSettings, type ModelChoice } from "@/lib/api";
+import { AI_TASK } from "@/lib/labels";
 import { useUnsavedWarning } from "@/lib/unsaved";
 
-const TASK: Record<AiTask, string> = {
-  extraction: "Reading call notes",
-  generation: "Writing drafts",
-  regeneration: "Rewriting one section",
-};
 const NONE = "";
 
 interface ModelFormProps {
@@ -36,7 +32,7 @@ export function ModelForm({ setting, settings }: ModelFormProps) {
     mutationFn: () => api.changeModel(setting.task, choice),
     onSuccess: (result) => {
       queryClient.setQueryData(keys.aiSettings, result);
-      toast(`Saved the models for ${TASK[setting.task].toLowerCase()}`);
+      toast(`Saved the models for ${AI_TASK[setting.task].toLowerCase()}`);
     },
   });
   const wrong = save.error instanceof ApiError ? (save.error.detail.fields ?? []) : [];
@@ -68,7 +64,7 @@ export function ModelForm({ setting, settings }: ModelFormProps) {
 
   return (
     <form onSubmit={submit} className="space-y-4 rounded-md border border-line bg-surface p-4">
-      <h3 className="font-semibold">{TASK[setting.task]}</h3>
+      <h3 className="font-semibold">{AI_TASK[setting.task]}</h3>
       <div className="grid gap-4 sm:grid-cols-[3fr_1fr]">
         <Field label="Model" error={errorFor("model")}>
           {(control) => (
