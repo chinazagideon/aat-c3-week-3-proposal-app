@@ -74,4 +74,4 @@ We also used the app in a browser on a copy of the local database, with simulate
 
 ## Backup restore
 
-On 2026-12-29 we copied the local database into an empty one. All 16 tables had the same number of rows, and the submitted proposals were identical. Fly's own backups still need the same check after deployment.
+On 2026-12-29 we copied the local database into an empty one. All 16 tables had the same number of rows, and the submitted proposals were identical. The hosted database's backups still need the same check after deployment.

@@ -105,18 +105,27 @@ uv run python -m evals.judge --compare evals/results/owner-scores/scores.csv --j
 
 ### Deploy
 
-The web app runs on Vercel. The API, worker and database run on Fly.io. The API has a public address, but refuses any
-request without `PROXY_SECRET`, which only the web app sends.
+The web app runs on Vercel, the API and worker on Fly.io, and the database on Supabase. The API has a public address, but
+refuses any request without `PROXY_SECRET`, which only the web app sends.
+
+**The database, on Supabase.** We use it only as a Postgres database.
+
+1. Create a project near the API, which runs in London. Ours is in Ireland, `eu-west-1`. The region can't be changed later.
+2. Turn off "Enable Data API" in the Data API settings, before the first deploy. It can put every table on the web, and
+   ours have no row-level security because the app never uses it.
+3. Copy the direct connection string (port 5432) and add `?sslmode=require` to the end. This is `DATABASE_URL`. If Fly
+   can't connect with it, use the session pooler's string instead.
 
 **The API, on Fly.** `backend/fly.toml` names the app `koya-proposals-api`. Names are shared by all Fly users, so you
 may need to change it.
 
-1. Create the app and a Managed Postgres cluster, then attach the cluster to the app.
-2. Set `ANTHROPIC_API_KEY`, `DEMO_PASSWORD`, `LINK_SECRET` and `PROXY_SECRET` with `fly secrets set`. Never commit them.
+1. Create the app: `fly apps create koya-proposals-api`. Deploying doesn't do this for you.
+2. Set `DATABASE_URL`, `ANTHROPIC_API_KEY`, `DEMO_PASSWORD`, `LINK_SECRET` and `PROXY_SECRET` with `fly secrets set`. Never commit them.
    Use 32 or more random characters for each of the last two, for example from `openssl rand -hex 32`. `LINK_SECRET`
    signs the clients' links, so changing it breaks links already sent.
 3. Set `PUBLIC_URL` in `backend/fly.toml` to the web app's address. Links in emails use it.
-4. Run `fly deploy` in `backend/`.
+4. Run `fly deploy --ha=false` in `backend/`. It creates or updates the tables first. Without `--ha=false`, the first
+   deploy adds a spare API machine.
 5. Create the demo accounts: `fly ssh console -a koya-proposals-api -C "python -m app.seed"`.
 
 **The web app, on Vercel.**
@@ -125,7 +134,8 @@ may need to change it.
 2. Add two environment variables, for Production only so that preview deployments can't reach live data:
    - `API_ORIGIN`: `https://koya-proposals-api.fly.dev`
    - `PROXY_SECRET`: the same value as on Fly, with the type Secret
-3. Deploy. If the address isn't the one in `PUBLIC_URL`, correct it and run `fly deploy` again.
+3. Set the function region to London, `lhr1`, near the API. The default is Washington, D.C.
+4. Deploy. If the address isn't the one in `PUBLIC_URL`, correct it and run `fly deploy` again.
 
 New approvers and managers need a manager to confirm them, so give someone that role first. Their account must exist:
 
@@ -137,7 +147,7 @@ This also gets you back in if no manager or admin is left. Locally, run it with 
 audit log, but anyone with server access can use it, so keep that to a few people.
 
 The database needs the `vector` extension. The migration adds it, but if the database user isn't allowed to, turn it
-on in the Fly dashboard first.
+on in the Supabase dashboard first, under Database, Extensions.
 
 To allow supporting files, set `VOYAGE_API_KEY` as a secret and `EMBEDDINGS_MODE` to `voyage`. Before using real client
 data, opt out of training in Voyage's dashboard: until then they may keep and train on what we send.
@@ -152,5 +162,5 @@ before deploying: without it, nothing can be submitted for approval.
 For the backup AI, set `OPENAI_API_KEY`. For the call notetaker, set `NOTES_WEBHOOK_SECRET` and point it at
 `https://<web app>/api/public/webhooks/call-notes`.
 
-The worker and database run all the time and cost money. Fly has no spending cap, so set an alert and remove
-the apps when the demo is over.
+The worker runs all the time and costs money. Fly has no spending cap, so set an alert, and remove the Fly app and the
+Supabase project when the demo is over.

@@ -1,5 +1,5 @@
 app = "koya-proposals-api"
-primary_region = "iad"
+primary_region = "lhr"
 
 [build]
 

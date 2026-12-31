@@ -23,7 +23,7 @@ This records what was decided while reviewing the technical document. Where the 
 | Backend | FastAPI |
 | Database | Postgres with pgvector |
 | Jobs | Queue in Postgres, with a separate always-on worker. No Redis |
-| Hosting | Web app on Vercel. API, worker and database on Fly.io, where the API may sleep when idle. The API is public but refuses requests without a secret shared with the web app |
+| Hosting | Web app on Vercel. API and worker on Fly.io, where the API may sleep when idle. Database on Supabase, used only as Postgres, with its Data API turned off. The API is public but refuses requests without a secret shared with the web app |
 | Hosting budget | $10 total for a limited period |
 | AI testing budget | Separate, $15, enforced by the app alongside a daily cap. A model call that gets no answer counts at a high estimate, marked `unknown`, because it may still be charged |
 
@@ -303,7 +303,7 @@ One person can hold any combination of these.
 - [ ] The business contact address for client replies (section 12)
 - [ ] Inboxes allowed to receive demo emails
 - [ ] Repository URL
-- [ ] Accounts and API keys for Anthropic, OpenAI, Voyage, Resend, Fly.io and Vercel, set as secrets and never committed or pasted into chat
+- [ ] Accounts and API keys for Anthropic, OpenAI, Voyage, Resend, Fly.io, Vercel and Supabase, set as secrets and never committed or pasted into chat
 - [ ] Testing evidence table and reflection sheet from the project page, if available
 
 ## 14. Undo and restore (planned 2026-12-30, not built)
