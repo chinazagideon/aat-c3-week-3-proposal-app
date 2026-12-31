@@ -418,3 +418,22 @@ def test_submissions_from_before_the_contact_address_must_be_submitted_again(app
     assert resend.client_emails == []
     p = act(sales, p, "withdraw").json()
     assert act(sales, p, "submit").json()["submission"]["contact_email"] == "hello@koya.example"
+
+
+@pytest.mark.parametrize(
+    ("listed", "address", "expected"),
+    [
+        ("", "dana@acme.co.uk", True),
+        ("", "dana@notexample.com", True),
+        ("", "dana@acme.example", False),
+        ("", "Dana@Example.COM", False),
+        ("", "dana@mail.example.org", False),
+        ("boss@acme.co.uk", "dana@acme.co.uk", False),
+        ("boss@acme.co.uk", "Boss@acme.co.uk", True),
+        ("dana@acme.example", "dana@acme.example", True),
+    ],
+)
+def test_who_can_be_emailed(monkeypatch, listed, address, expected):
+    monkeypatch.setattr(get_settings(), "email_mode", "resend")
+    monkeypatch.setattr(get_settings(), "email_allowlist", listed)
+    assert mail.allowed(address) is expected

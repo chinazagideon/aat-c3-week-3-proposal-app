@@ -152,9 +152,10 @@ on in the Supabase dashboard first, under Database, Extensions.
 To allow supporting files, set `VOYAGE_API_KEY` as a secret and `EMBEDDINGS_MODE` to `voyage`. Before using real client
 data, opt out of training in Voyage's dashboard: until then they may keep and train on what we send.
 
-To send real email, verify a domain with Resend and set `EMAIL_FROM`, `EMAIL_CONTACT`, `EMAIL_ALLOWLIST`, `EMAIL_MODE=resend`,
+To send real email, verify a domain with Resend and set `EMAIL_FROM`, `EMAIL_CONTACT`, `EMAIL_MODE=resend`,
 `RESEND_API_KEY` and `RESEND_WEBHOOK_SECRET`. Point the Resend webhook at
 `https://<web app>/api/public/webhooks/resend`. Until then nothing can be sent.
+To limit who can be emailed, list the addresses in `EMAIL_ALLOWLIST`, separated by commas. Staff accounts count too.
 
 `EMAIL_CONTACT` is the business address clients write to. It is used for replies and shown in every proposal. Set it
 before deploying: without it, nothing can be submitted for approval.
