@@ -3,7 +3,7 @@ import { useState } from "react";
 import { api, ApiError, keys, type Intake, type Proposal, type Status } from "@/lib/api";
 import { EMPTY_INTAKE, IDENTITY, REQUIRED, type IntakeField, type TextField } from "@/lib/labels";
 import { badAmount } from "@/lib/offer";
-import { useUnsavedWarning } from "@/lib/use-unsaved-warning";
+import { useUnsavedWarning } from "@/lib/unsaved";
 
 /** By field name. For a row, also which one and which part: price_items.0.amount. */
 export type FieldErrors = Record<string, string | undefined>;
@@ -170,12 +170,11 @@ export function useProposalDraft(initialId: string | undefined, salesperson: str
         () => null, // The save's own error is already on the page.
       );
     },
-    /** Returns false when required details are blank and nothing was sent. */
-    generate(): boolean {
-      if (!ready(REQUIRED, "Fill this in before generating.")) return false;
-      generate.mutate();
-      return true;
-    },
+    /** False when required details are blank, so there is nothing to send yet. */
+    readyToGenerate: () => ready(REQUIRED, "Fill this in before generating."),
+    generate: () => generate.mutate(),
+    /** The same, for a confirmation that waits for it. */
+    generateAsync: () => generate.mutateAsync(),
     /** The same, but without AI. */
     startFromTemplate(): boolean {
       if (!ready(REQUIRED, "Fill this in before starting a draft.")) return false;

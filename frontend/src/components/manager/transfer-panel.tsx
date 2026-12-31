@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useProposalAction } from "@/components/proposals/use-proposal-action";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Field } from "@/components/ui/field";
 import { FailureNotice, Notice } from "@/components/ui/notice";
 import { api, keys, type Proposal, type ProposalOutline } from "@/lib/api";
@@ -9,6 +10,7 @@ import { api, keys, type Proposal, type ProposalOutline } from "@/lib/api";
 /** A manager gives a proposal to another salesperson. */
 export function TransferPanel({ proposal }: { proposal: Proposal | ProposalOutline }) {
   const queryClient = useQueryClient();
+  const confirm = useConfirm();
   const [to, setTo] = useState("");
   const [needsChoice, setNeedsChoice] = useState(false);
   const people = useQuery({
@@ -29,9 +31,20 @@ export function TransferPanel({ proposal }: { proposal: Proposal | ProposalOutli
       setNeedsChoice(true);
       return;
     }
-    if (window.confirm(`Move this proposal and all its revisions from ${proposal.owner_name} to ${chosen.name}?`)) {
-      action.run(() => api.transfer(proposal.id, proposal.version, chosen.id));
-    }
+    void confirm({
+      title: `Move this proposal to ${chosen.name}?`,
+      body: (
+        <p>
+          All its revisions, call notes and supporting files move too. {proposal.owner_name} loses access, and both are
+          told.
+        </p>
+      ),
+      confirmLabel: "Move proposal",
+      workingLabel: "Moving…",
+      failureTitle: "It wasn't moved",
+      success: `Moved to ${chosen.name}`,
+      run: () => action.runAsync(() => api.transfer(proposal.id, proposal.version, chosen.id)),
+    });
   }
 
   return (

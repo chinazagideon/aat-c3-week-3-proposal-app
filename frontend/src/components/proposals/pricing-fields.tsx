@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Choice } from "@/components/ui/choice";
+import { useConfirm } from "@/components/ui/confirm";
 import { Field } from "@/components/ui/field";
 import { Reveal } from "@/components/ui/reveal";
 import type { Currency, Intake, Payment } from "@/lib/api";
@@ -174,6 +175,7 @@ const sameRows = (a: Payment[], b: Payment[]) => JSON.stringify(a) === JSON.stri
 
 function PaymentFields(props: OfferFieldsProps) {
   const { payments, milestones } = props.intake;
+  const confirm = useConfirm();
   const [custom, setCustom] = useState(false);
   // The rows we last filled in. While they are unchanged, nobody's typing can be lost.
   const [preset, setPreset] = useState<{ plan: PaymentPlan; rows: Payment[] } | null>(null);
@@ -183,7 +185,7 @@ function PaymentFields(props: OfferFieldsProps) {
   const percent = totalPercent(payments);
   const problem = milestonePlanProblem(milestones);
 
-  function choose(next: PaymentPlan) {
+  async function choose(next: PaymentPlan) {
     if (next === "custom") {
       setCustom(true);
       if (payments.length === 0) props.onChange("payments", [{ ...BLANK.payments }]);
@@ -191,7 +193,16 @@ function PaymentFields(props: OfferFieldsProps) {
     }
     const typed = payments.some((row) => row.percent !== null || row.trigger.trim());
     const known = plan && plan !== "custom" && sameRows(planPayments(plan, milestones), payments);
-    if (typed && !untouched && !known && !window.confirm("This replaces the payments you entered. Continue?")) return;
+    if (typed && !untouched && !known) {
+      const replace = await confirm({
+        title: "Replace the payments you entered?",
+        body: <p>The rows you filled in will be lost.</p>,
+        confirmLabel: "Replace payments",
+        cancelLabel: "Keep mine",
+        tone: "danger",
+      });
+      if (!replace) return;
+    }
     const rows = planPayments(next, milestones);
     setCustom(false);
     setPreset({ plan: next, rows });

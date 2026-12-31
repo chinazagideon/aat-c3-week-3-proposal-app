@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { SectionBody } from "@/components/proposal-document";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Field } from "@/components/ui/field";
 import { FailureNotice } from "@/components/ui/notice";
 import { api, type Proposal, type Section } from "@/lib/api";
 import { formatTime, NEEDS_CHECK, OPTIONAL_SECTIONS, ORIGIN } from "@/lib/labels";
+import { useUnsavedWarning } from "@/lib/unsaved";
 import { useProposalAction } from "./use-proposal-action";
 
 const FROM_DETAILS = ["timeline", "pricing"];
@@ -25,16 +27,11 @@ type Work = {
 };
 
 export function SectionView({ proposal, section, editable }: SectionViewProps) {
+  const confirm = useConfirm();
   const [work, setWork] = useState<Work | null>(null);
   const action = useProposalAction(() => setWork(null));
   const unsaved = work !== null && work.text !== work.original;
-
-  useEffect(() => {
-    if (!unsaved) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [unsaved]);
+  useUnsavedWarning(unsaved);
 
   function begin(kind: Work["kind"]) {
     const text = kind === "edit" ? section.body : "";
@@ -44,6 +41,20 @@ export function SectionView({ proposal, section, editable }: SectionViewProps) {
   function save(current: Work) {
     const change = current.kind === "edit" ? api.editSection : api.rewriteSection;
     action.run(() => change(proposal.id, current.version, section.key, current.text.trim()));
+  }
+
+  async function cancel(current: Work) {
+    if (unsaved) {
+      const discard = await confirm({
+        title: current.kind === "edit" ? "Discard your changes?" : "Discard your instructions?",
+        body: <p>{current.kind === "edit" ? "The section stays as it was." : "The section won't be rewritten."}</p>,
+        confirmLabel: "Discard",
+        cancelLabel: "Keep editing",
+        tone: "danger",
+      });
+      if (!discard) return;
+    }
+    setWork(null);
   }
 
   const optional = OPTIONAL_SECTIONS.includes(section.key);
@@ -105,7 +116,7 @@ export function SectionView({ proposal, section, editable }: SectionViewProps) {
             <Button type="submit" disabled={action.busy || !editable || work.text.trim().length < shortest}>
               {work.kind === "edit" ? "Save section" : "Rewrite section"}
             </Button>
-            <Button variant="secondary" disabled={action.busy} onClick={() => setWork(null)}>
+            <Button variant="secondary" disabled={action.busy} onClick={() => cancel(work)}>
               Cancel
             </Button>
           </div>

@@ -14,6 +14,7 @@
   --color-warn: #7a4a00;
   --color-warn-soft: #fdf1da;
   --color-danger: #a32020;
+  --color-danger-strong: #7d1616;
   --color-danger-soft: #fbe9e9;
 }
 
@@ -27,7 +28,45 @@ body {
   outline-offset: 2px;
 }
 
+/* The cursor says what a control will do. Tailwind leaves buttons with the arrow, so it is set here for every
+   control instead of one by one. */
+@layer base {
+  /* :where, so that being off always wins. */
+  :where(
+    button,
+    select,
+    summary,
+    input:is([type="checkbox"], [type="radio"]),
+    label:has(input:is([type="checkbox"], [type="radio"]))
+  ) {
+    cursor: pointer;
+  }
+  :disabled,
+  label:has(:disabled) {
+    cursor: not-allowed;
+  }
+  /* Set by BusyCursor. Controls are off only until the change is saved. */
+  [data-busy] :is(:disabled, label:has(:disabled)) {
+    cursor: progress;
+  }
+}
+
 @layer components {
+  .confirm-dialog::backdrop {
+    background: rgb(23 33 31 / 0.5);
+  }
+  /* The page behind stays where it was. */
+  html:has(.confirm-dialog[open]) {
+    overflow: hidden;
+    scrollbar-gutter: stable;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .confirm-dialog,
+    .confirm-dialog::backdrop,
+    .toast {
+      animation: appear 150ms ease-out;
+    }
+  }
   .prose-proposal > * + * {
     margin-top: 0.75rem;
   }
@@ -48,5 +87,11 @@ body {
   .prose-proposal ol {
     list-style: decimal;
     padding-left: 1.25rem;
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
   }
 }

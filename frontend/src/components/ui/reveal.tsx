@@ -34,7 +34,7 @@ export function Reveal({ label, current, needed, onReveal, children }: RevealPro
           <button
             type="button"
             onClick={reveal}
-            className="min-h-10 font-medium text-brand underline-offset-4 hover:underline disabled:cursor-not-allowed disabled:opacity-55"
+            className="min-h-10 font-medium text-brand underline-offset-4 not-disabled:hover:underline disabled:opacity-55"
           >
             {label}
           </button>

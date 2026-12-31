@@ -6,6 +6,7 @@ import { useUser } from "@/components/signed-in";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { FailureNotice, Notice } from "@/components/ui/notice";
+import { useToast } from "@/components/ui/toast";
 import { api, keys, type RoleRequest } from "@/lib/api";
 import { formatTime, ROLE, roleNames } from "@/lib/labels";
 
@@ -52,11 +53,16 @@ function Waiting() {
 
 function Request({ request }: { request: RoleRequest }) {
   const queryClient = useQueryClient();
+  const toast = useToast();
   const [reason, setReason] = useState("");
   const [needsReason, setNeedsReason] = useState(false);
   const decide = useMutation({
     mutationFn: (decision: "confirm" | "decline") => api.decideRole(request.id, decision, reason),
-    onSuccess: (left) => queryClient.setQueryData(keys.roleRequests, left),
+    onSuccess: (left, decision) => {
+      queryClient.setQueryData(keys.roleRequests, left);
+      const { person_name: name, role } = request;
+      toast(decision === "confirm" ? `${name} now has the ${ROLE[role]} role` : `Declined the ${ROLE[role]} role for ${name}`);
+    },
   });
 
   return (

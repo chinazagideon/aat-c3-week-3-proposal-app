@@ -24,7 +24,7 @@ export function Choice<Value extends string>({ legend, value, options, onChoose 
         {options.map((option) => (
           <label
             key={option.value}
-            className="flex cursor-pointer items-start gap-3 rounded-md border border-field bg-surface px-3 py-2.5 has-checked:border-brand has-checked:bg-brand-soft has-disabled:cursor-not-allowed has-disabled:bg-canvas has-disabled:text-muted"
+            className="flex items-start gap-3 rounded-md border border-field bg-surface px-3 py-2.5 not-has-disabled:hover:border-brand has-checked:border-brand has-checked:bg-brand-soft has-disabled:bg-canvas has-disabled:text-muted"
           >
             <input
               type="radio"

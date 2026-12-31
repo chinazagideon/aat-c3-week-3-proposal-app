@@ -5,12 +5,17 @@ import { useState, type FormEvent } from "react";
 import { AdminOnly } from "@/components/admin/admin-only";
 import { useUser } from "@/components/signed-in";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { Field } from "@/components/ui/field";
 import { FailureNotice, Notice } from "@/components/ui/notice";
+import { useToast } from "@/components/ui/toast";
 import { api, ApiError, keys, type AccountState, type NewPassword, type Person, type Role } from "@/lib/api";
 import { formatTime, ROLE, roleNames } from "@/lib/labels";
 
 const ROLES = Object.keys(ROLE) as Role[];
+/** Getting one of these back takes a manager. */
+const CONFIRMED_ROLES: Role[] = ["APPROVER", "MANAGER"];
+const PASSWORD_READY = "The password is at the top of this page";
 
 export function People() {
   return (
@@ -64,6 +69,8 @@ function Accounts() {
 
 function PersonRow({ person, onPassword }: { person: Person; onPassword: (made: NewPassword) => void }) {
   const queryClient = useQueryClient();
+  const confirm = useConfirm();
+  const toast = useToast();
   const own = useUser().id === person.id;
   const refresh = () => queryClient.invalidateQueries({ queryKey: keys.people });
   const update = useMutation({ mutationFn: api.updatePerson, onSettled: refresh });
@@ -74,16 +81,64 @@ function PersonRow({ person, onPassword }: { person: Person; onPassword: (made: 
   // A role that waits for a manager counts as ticked, so other changes don't take the request back.
   const ticked = [...person.roles, ...waiting.map((request) => request.role)];
 
-  function change(state: AccountState) {
-    const question = {
-      ACTIVE: `Turn ${person.name}'s account back on? They can sign in again, with the roles ticked here.`,
-      SUSPENDED: `Suspend ${person.name}? They will be signed out now and can't sign in. Links their clients have keep working.`,
-      OFF: `Turn off ${person.name}'s account? They can't sign in after this.`,
-    }[state];
-    if (window.confirm(question)) update.mutate({ ...person, roles: ticked, state });
+  const setState = (state: AccountState) => ({ ...person, roles: ticked, state });
+
+  // Easy to reverse, so it doesn't ask.
+  function turnOn() {
+    update.mutate(setState("ACTIVE"), { onSuccess: () => toast(`${person.name} can sign in again`) });
+  }
+  function suspend() {
+    void confirm({
+      title: `Suspend ${person.name}?`,
+      body: <p>They are signed out now and can&apos;t sign in. Links their clients have keep working.</p>,
+      confirmLabel: "Suspend",
+      workingLabel: "Suspending…",
+      tone: "danger",
+      failureTitle: "This wasn't changed",
+      success: `${person.name} is suspended`,
+      run: () => update.mutateAsync(setState("SUSPENDED")),
+    });
+  }
+  function turnOff() {
+    void confirm({
+      title: `Turn off ${person.name}'s account?`,
+      body: <p>They can&apos;t sign in after this.</p>,
+      confirmLabel: "Turn off account",
+      workingLabel: "Turning off…",
+      tone: "danger",
+      failureTitle: "This wasn't changed",
+      success: `${person.name}'s account is off`,
+      run: () => update.mutateAsync(setState("OFF")),
+    });
   }
   function newPassword() {
-    if (window.confirm(`Make a new password for ${person.name}? The old one stops working now.`)) reset.mutate();
+    void confirm({
+      title: `Make a new password for ${person.name}?`,
+      body: <p>The old one stops working now.</p>,
+      confirmLabel: "Make new password",
+      workingLabel: "Making it…",
+      tone: "danger",
+      failureTitle: "The password wasn't changed",
+      success: PASSWORD_READY,
+      run: () => reset.mutateAsync(),
+    });
+  }
+  function changeRoles(roles: Role[]) {
+    const lost = person.roles.find((role) => CONFIRMED_ROLES.includes(role) && !roles.includes(role));
+    if (!lost) {
+      update.mutate({ ...person, roles });
+      return;
+    }
+    void confirm({
+      title: `Remove the ${ROLE[lost]} role from ${person.name}?`,
+      body: <p>This takes effect now. To give it back, a manager has to confirm it.</p>,
+      confirmLabel: "Remove role",
+      workingLabel: "Removing…",
+      tone: "danger",
+      failureTitle: "This wasn't changed",
+      success: `${person.name} no longer has the ${ROLE[lost]} role`,
+      run: () => update.mutateAsync({ ...person, roles }),
+    });
   }
 
   return (
@@ -107,22 +162,22 @@ function PersonRow({ person, onPassword }: { person: Person; onPassword: (made: 
               legendHidden
               value={ticked}
               disabled={busy}
-              onChange={(roles) => update.mutate({ ...person, roles })}
+              onChange={changeRoles}
             />
             <Button variant="quiet" disabled={busy} onClick={newPassword}>
               New password
             </Button>
             {person.state === "ACTIVE" ? (
-              <Button variant="quiet" disabled={busy} onClick={() => change("SUSPENDED")}>
+              <Button variant="quiet" disabled={busy} onClick={suspend}>
                 Suspend
               </Button>
             ) : (
-              <Button variant="quiet" disabled={busy} onClick={() => change("ACTIVE")}>
+              <Button variant="quiet" disabled={busy} onClick={turnOn}>
                 Turn on
               </Button>
             )}
             {person.state !== "OFF" && (
-              <Button variant="quiet" disabled={busy} onClick={() => change("OFF")}>
+              <Button variant="quiet" disabled={busy} onClick={turnOff}>
                 Turn off
               </Button>
             )}
@@ -162,7 +217,7 @@ function Roles({ legend, legendHidden, value, disabled, onChange }: RolesProps) 
         {ROLES.map((role) => {
           const held = value.includes(role);
           return (
-            <label key={role} className="flex min-h-10 cursor-pointer items-center gap-2 text-sm">
+            <label key={role} className="flex min-h-10 items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 className="size-4 accent-brand"
@@ -183,12 +238,14 @@ const BLANK = { name: "", email: "", roles: ["SALESPERSON"] as Role[] };
 
 function AddPerson({ onAdded }: { onAdded: (made: NewPassword) => void }) {
   const queryClient = useQueryClient();
+  const toast = useToast();
   const [details, setDetails] = useState(BLANK);
   const add = useMutation({
     mutationFn: () => api.addPerson(details),
     onSuccess: (made) => {
       setDetails(BLANK);
       onAdded(made);
+      toast(`${made.person.name} was added. ${PASSWORD_READY}`);
       void queryClient.invalidateQueries({ queryKey: keys.people });
     },
   });

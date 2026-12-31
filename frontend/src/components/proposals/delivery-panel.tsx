@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
 import { FailureNotice, Notice } from "@/components/ui/notice";
 import { api, keys, type Delivery, type Proposal, type ProposalOutline, type Submission } from "@/lib/api";
 import { accessLabel, DELIVERY_PROBLEMS, deliveryLabel, formatDate, formatTime } from "@/lib/labels";
@@ -8,6 +9,7 @@ import { useProposalAction } from "./use-proposal-action";
 
 export function DeliveryPanel({ proposal, submission }: { proposal: Proposal; submission: Submission }) {
   const router = useRouter();
+  const confirm = useConfirm();
   const action = useProposalAction<Proposal | ProposalOutline>((result) => {
     if (result.id !== proposal.id) router.push(`/proposals/${result.id}`);
   });
@@ -15,6 +17,63 @@ export function DeliveryPanel({ proposal, submission }: { proposal: Proposal; su
   const can = (name: Proposal["actions"][number]) => proposal.actions.includes(name);
   const latest = proposal.deliveries.at(0);
   const trouble = status === "SENT" && DELIVERY_PROBLEMS.includes(latest?.last_event ?? "");
+
+  // It can't be recalled, so they check who gets it first.
+  function askToSend(again: boolean) {
+    void confirm({
+      title: again ? "Send it to the client again?" : "Send this to the client?",
+      body: (
+        <>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+            <dt className="text-muted">To</dt>
+            <dd className="font-medium">{submission.recipient_email}</dd>
+            <dt className="text-muted">Company</dt>
+            <dd>{proposal.intake.company_name}</dd>
+            {submission.valid_until && (
+              <>
+                <dt className="text-muted">Open until</dt>
+                <dd>{formatDate(submission.valid_until)}</dd>
+              </>
+            )}
+          </dl>
+          <p>
+            {again ? "If the first email did arrive, they'll have two. " : ""}An email can&apos;t be taken back once it&apos;s
+            sent.
+          </p>
+        </>
+      ),
+      confirmLabel: again ? "Send again" : "Send to client",
+      workingLabel: "Sending…",
+      failureTitle: "It wasn't sent",
+      run: () => action.runAsync(() => (again ? api.resolveDelivery(id, version, "resend") : api.send(id, version))),
+    });
+  }
+
+  function askToWithdraw() {
+    void confirm({
+      title: "Take this back to edit?",
+      body: <p>That cancels the approval, and it needs approving again.</p>,
+      confirmLabel: "Take it back",
+      workingLabel: "Taking it back…",
+      failureTitle: "It wasn't taken back",
+      success: "Approval cancelled. You can edit it again",
+      run: () => action.runAsync(() => api.withdraw(id, version)),
+    });
+  }
+
+  function askToRevoke(delivery: Delivery) {
+    void confirm({
+      title: "Turn off this link?",
+      body: <p>The client won&apos;t be able to open the proposal with it again.</p>,
+      confirmLabel: "Turn off link",
+      cancelLabel: "Keep link",
+      workingLabel: "Turning off…",
+      tone: "danger",
+      failureTitle: "The link still works",
+      success: "Link turned off",
+      run: () => action.runAsync(() => api.revokeLink(id, version, delivery.id)),
+    });
+  }
 
   return (
     <section aria-label="Delivery" className="space-y-4 rounded-md border border-line bg-surface px-5 py-4">
@@ -53,18 +112,14 @@ export function DeliveryPanel({ proposal, submission }: { proposal: Proposal; su
             Editing the proposal now cancels the approval.
           </p>
           <div className="flex flex-wrap gap-3">
-            <Button disabled={action.busy} onClick={() => action.run(() => api.send(id, version))}>
+            <Button disabled={action.busy} onClick={() => askToSend(false)}>
               {status === "DELIVERY_FAILED" ? "Try sending again" : "Send to client"}
             </Button>
             {can("withdraw") && (
               <Button
                 variant="secondary"
                 disabled={action.busy}
-                onClick={() => {
-                  if (window.confirm("Take this back? That cancels the approval, and it needs approving again.")) {
-                    action.run(() => api.withdraw(id, version));
-                  }
-                }}
+                onClick={askToWithdraw}
               >
                 Take it back to edit
               </Button>
@@ -80,7 +135,7 @@ export function DeliveryPanel({ proposal, submission }: { proposal: Proposal; su
           <Button
             variant="secondary"
             disabled={action.busy}
-            onClick={() => action.run(() => api.resolveDelivery(id, version, "resend"))}
+            onClick={() => askToSend(true)}
           >
             They don&apos;t, send it again
           </Button>
@@ -99,7 +154,7 @@ export function DeliveryPanel({ proposal, submission }: { proposal: Proposal; su
         <ClientLinks
           proposal={proposal}
           busy={action.busy}
-          onRevoke={(delivery) => action.run(() => api.revokeLink(id, version, delivery.id))}
+          onRevoke={askToRevoke}
         />
       )}
     </section>
@@ -136,11 +191,7 @@ function ClientLinks({ proposal, busy, onRevoke }: ClientLinksProps) {
             <Button
               variant="quiet"
               disabled={busy}
-              onClick={() => {
-                if (window.confirm("Turn off this link? The client won't be able to open the proposal with it again.")) {
-                  onRevoke(delivery);
-                }
-              }}
+              onClick={() => onRevoke(delivery)}
             >
               Turn off link
             </Button>
