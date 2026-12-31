@@ -14,7 +14,8 @@ def signing_key(secret: SecretStr) -> bytes:
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # Without hide_input_in_errors, a bad setting prints the others, secrets included, in the logs.
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     environment: Literal["development", "test", "production"] = "development"
     database_url: str = "postgresql+psycopg://postgres:postgres@127.0.0.1:5432/proposals"

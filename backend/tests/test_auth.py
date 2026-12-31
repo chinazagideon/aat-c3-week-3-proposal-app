@@ -85,6 +85,7 @@ def test_production_needs_a_proxy_secret():
         "embeddings_mode": "disabled",
     }
     for weak in ("", "short"):
-        with pytest.raises(ValidationError, match="PROXY_SECRET"):
-            Settings(**production, proxy_secret=weak)
+        with pytest.raises(ValidationError, match="PROXY_SECRET") as error:
+            Settings(**production, proxy_secret=weak, demo_password="hunter2")
+        assert "hunter2" not in str(error.value)  # This ends up in the logs.
     assert Settings(**production, proxy_secret="s" * 32).proxy_secret
