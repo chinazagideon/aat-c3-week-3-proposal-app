@@ -103,17 +103,29 @@ To compare your own scores with the judge's, fill in `evals/results/owner-scores
 uv run python -m evals.judge --compare evals/results/owner-scores/scores.csv --judged evals/results/2026-12-29-judged.json
 ```
 
-### Deploy to Fly.io
+### Deploy
 
-Both `fly.toml` files name the apps `koya-proposals-api` and `koya-proposals-web`. Names are shared by all Fly
-users, so you may need to change them, including in `API_ORIGIN`.
+The web app runs on Vercel. The API, worker and database run on Fly.io. The API has a public address, but refuses any
+request without `PROXY_SECRET`, which only the web app sends.
 
-1. Create both apps and a Managed Postgres cluster, then attach the cluster to the API app.
-2. Give the API app a private address only: `fly ips allocate-v6 --private -a koya-proposals-api`.
-3. Set `ANTHROPIC_API_KEY`, `DEMO_PASSWORD` and `LINK_SECRET` with `fly secrets set`. Never commit them.
-   `LINK_SECRET` signs the clients' links: use 32 or more random characters. Changing it breaks links already sent.
-4. Run `fly deploy --no-public-ips` in `backend/`, then `fly deploy` in `frontend/`.
+**The API, on Fly.** `backend/fly.toml` names the app `koya-proposals-api`. Names are shared by all Fly users, so you
+may need to change it.
+
+1. Create the app and a Managed Postgres cluster, then attach the cluster to the app.
+2. Set `ANTHROPIC_API_KEY`, `DEMO_PASSWORD`, `LINK_SECRET` and `PROXY_SECRET` with `fly secrets set`. Never commit them.
+   Use 32 or more random characters for each of the last two, for example from `openssl rand -hex 32`. `LINK_SECRET`
+   signs the clients' links, so changing it breaks links already sent.
+3. Set `PUBLIC_URL` in `backend/fly.toml` to the web app's address. Links in emails use it.
+4. Run `fly deploy` in `backend/`.
 5. Create the demo accounts: `fly ssh console -a koya-proposals-api -C "python -m app.seed"`.
+
+**The web app, on Vercel.**
+
+1. Import the repository and set the Root Directory to `frontend`. Vercel detects Next.js.
+2. Add two environment variables, for Production only so that preview deployments can't reach live data:
+   - `API_ORIGIN`: `https://koya-proposals-api.fly.dev`
+   - `PROXY_SECRET`: the same value as on Fly, with the type Secret
+3. Deploy. If the address isn't the one in `PUBLIC_URL`, correct it and run `fly deploy` again.
 
 New approvers and managers need a manager to confirm them, so give someone that role first. Their account must exist:
 

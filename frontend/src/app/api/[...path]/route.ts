@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
-// The browser only ever talks to this app. The API stays on the private network, and
-// the session cookie stays first-party.
+// The browser only ever talks to this app. The API refuses anyone without
+// PROXY_SECRET, and the session cookie stays first-party.
 const FORWARDED = [
   "accept",
   "content-type",
@@ -21,8 +21,11 @@ const FORWARDED = [
 const RETURNED = ["content-type", "content-disposition", "cache-control", "x-correlation-id"];
 // Longer than the API's own limit for making a PDF.
 const TIMEOUT_MS = 45_000;
+// In seconds. Leaves time to answer after our own timeout.
+export const maxDuration = 60;
 const MAX_BODY_BYTES = 1_000_000;
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
+// Vercel refuses requests over 4.5 MB.
+const MAX_FILE_BYTES = 4 * 1024 * 1024;
 const UPLOADS = /^\/api\/(library|proposals\/[^/]+\/files)$/;
 
 /** The same shape as the API's own errors. */
@@ -48,9 +51,10 @@ async function forward(request: NextRequest): Promise<Response> {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
-  // Set by Fly's edge, so visitors can't fake it. Renamed because the proxy in front of the
-  // API may overwrite the original. An "x-client-ip" sent by a visitor is never forwarded.
-  const clientIp = request.headers.get("fly-client-ip");
+  if (process.env.PROXY_SECRET) headers.set("x-proxy-secret", process.env.PROXY_SECRET);
+  // Set by Vercel's edge. Renamed because the proxy in front of the API may overwrite the
+  // original. An "x-client-ip" or "x-proxy-secret" sent by a visitor is never forwarded.
+  const clientIp = request.headers.get("x-vercel-forwarded-for");
   if (clientIp) headers.set("x-client-ip", clientIp);
   const limit = UPLOADS.test(request.nextUrl.pathname) ? MAX_FILE_BYTES : MAX_BODY_BYTES;
   if (Number(request.headers.get("content-length") ?? 0) > limit) {

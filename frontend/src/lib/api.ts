@@ -446,10 +446,10 @@ async function file(path: string): Promise<Blob> {
   throw failed(response, await response.json().catch(() => null));
 }
 
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_FILE_BYTES = 4 * 1024 * 1024;
 
 async function upload(path: string, chosen: File): Promise<FileList> {
-  if (chosen.size > MAX_FILE_BYTES) throw new Error("Files can be up to 10 MB.");
+  if (chosen.size > MAX_FILE_BYTES) throw new Error("Files can be up to 4 MB.");
   return request<FileList>("POST", path, chosen);
 }
 

@@ -10,7 +10,7 @@ primary_region = "iad"
   ENVIRONMENT = "production"
   COOKIE_SECURE = "true"
   CLIENT_IP_HEADER = "x-client-ip"
-  PUBLIC_URL = "https://koya-proposals-web.fly.dev"
+  PUBLIC_URL = "https://koya-proposals-web.vercel.app"
   # Change to "voyage" once VOYAGE_API_KEY is set. Until then files can't be added.
   EMBEDDINGS_MODE = "disabled"
   # Change to "resend" once the domain and its secrets are set.
@@ -20,11 +20,11 @@ primary_region = "iad"
   api = "uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-access-log"
   worker = "python -m app.worker"
 
-# Reached only over Fly's private network (see README), so plain HTTP is expected.
+# Public, because the web app is on Vercel. Requests without PROXY_SECRET are refused.
 [http_service]
   processes = ["api"]
   internal_port = 8000
-  force_https = false
+  force_https = true
   auto_stop_machines = "stop"
   auto_start_machines = true
   min_machines_running = 0

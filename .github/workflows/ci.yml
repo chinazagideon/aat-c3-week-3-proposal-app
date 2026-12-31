@@ -46,11 +46,8 @@ jobs:
       - run: npx tsc --noEmit
       - run: npm run lint
       - run: npm run build
-  images:
+  image:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        app: [backend, frontend]
     steps:
       - uses: actions/checkout@v4
-      - run: docker build ${{ matrix.app }}
+      - run: docker build backend

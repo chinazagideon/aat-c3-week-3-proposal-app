@@ -23,7 +23,7 @@ This records what was decided while reviewing the technical document. Where the 
 | Backend | FastAPI |
 | Database | Postgres with pgvector |
 | Jobs | Queue in Postgres, with a separate always-on worker. No Redis |
-| Hosting | Fly.io. The web and API servers may sleep when idle |
+| Hosting | Web app on Vercel. API, worker and database on Fly.io, where the API may sleep when idle. The API is public but refuses requests without a secret shared with the web app |
 | Hosting budget | $10 total for a limited period |
 | AI testing budget | Separate, $15, enforced by the app alongside a daily cap. A model call that gets no answer counts at a high estimate, marked `unknown`, because it may still be charged |
 
@@ -97,7 +97,7 @@ The salesperson can start a first draft from a template that needs no AI.
 
 ### Supporting material
 
-- Files: PDF, DOCX, TXT and Markdown, up to 10 MB each and five per proposal. Scanned PDFs are rejected with a clear message.
+- Files: PDF, DOCX, TXT and Markdown, up to 4 MB each (Vercel refuses requests over 4.5 MB) and five per proposal. Scanned PDFs are rejected with a clear message.
 - Two separate search pools: files private to each proposal, and an Admin-managed library of non-client-specific material. Past client proposals are never searchable.
 - Embeddings: Voyage `voyage-4`, stored in pgvector. Search compares every passage, because each proposal has too few for an index to help.
 - An uploaded file is deleted once its text has been read. Only the text and the file's name are kept.
@@ -303,7 +303,7 @@ One person can hold any combination of these.
 - [ ] The business contact address for client replies (section 12)
 - [ ] Inboxes allowed to receive demo emails
 - [ ] Repository URL
-- [ ] Accounts and API keys for Anthropic, OpenAI, Voyage, Resend and Fly.io, set as secrets and never committed or pasted into chat
+- [ ] Accounts and API keys for Anthropic, OpenAI, Voyage, Resend, Fly.io and Vercel, set as secrets and never committed or pasted into chat
 - [ ] Testing evidence table and reflection sheet from the project page, if available
 
 ## 14. Undo and restore (planned 2026-12-30, not built)

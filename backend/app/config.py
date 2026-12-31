@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     cookie_secure: bool = True
     # Header set by the trusted proxy in front of us. Empty means use the socket address.
     client_ip_header: str = ""
+    # Shared with the web app, which sends it with every request. The API is on the public internet, so
+    # without it anyone could call the API directly and make up the header above. Empty means no check.
+    proxy_secret: SecretStr | None = None
 
     login_max_failures_per_account: int = 5
     login_max_failures_per_ip: int = 20
@@ -48,7 +51,8 @@ class Settings(BaseSettings):
     voyage_api_key: SecretStr | None = None
     embedding_model: str = "voyage-4"
     embedding_timeout_seconds: float = 30
-    max_file_bytes: int = 10 * 1024 * 1024
+    # Vercel, which hosts the web app, refuses requests over 4.5 MB.
+    max_file_bytes: int = 4 * 1024 * 1024
     max_files_per_proposal: int = 5
     max_library_files: int = 50
 
@@ -84,7 +88,7 @@ class Settings(BaseSettings):
 
     demo_password: SecretStr | None = None
 
-    @field_validator("notes_webhook_secret", "openai_api_key", "email_contact", mode="before")
+    @field_validator("proxy_secret", "notes_webhook_secret", "openai_api_key", "email_contact", mode="before")
     @classmethod
     def blank_is_unset(cls, value: object) -> object:
         return value or None
@@ -103,6 +107,8 @@ class Settings(BaseSettings):
             secret = self.link_secret.get_secret_value()
             if len(secret) < 32 or secret.startswith("development-only"):
                 raise ValueError("LINK_SECRET must be set to at least 32 random characters in production")
+            if not self.proxy_secret or len(self.proxy_secret.get_secret_value()) < 32:
+                raise ValueError("PROXY_SECRET must be set to at least 32 random characters in production")
         if self.notes_webhook_secret:
             try:
                 strong = len(signing_key(self.notes_webhook_secret)) >= 24

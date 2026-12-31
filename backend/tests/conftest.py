@@ -9,6 +9,7 @@ os.environ.update(
     SIMULATE_LLM="false",
     ANTHROPIC_API_KEY="",
     OPENAI_API_KEY="",
+    PROXY_SECRET="",
     NOTES_WEBHOOK_SECRET="",
     EMAIL_CONTACT="hello@koya.example",
     EMBEDDINGS_MODE="simulated",

@@ -99,7 +99,7 @@ export function Files({ path, editable, prepare }: FilesProps) {
             {upload.isPending ? "Uploading…" : "Add files"}
           </Button>
           <span className="text-sm text-muted">
-            PDF, Word, text or Markdown, up to 10 MB each{files.data ? `, ${files.data.limit} at most` : ""}.
+            PDF, Word, text or Markdown, up to 4 MB each{files.data ? `, ${files.data.limit} at most` : ""}.
           </span>
         </div>
       )}

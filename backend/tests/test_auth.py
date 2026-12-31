@@ -1,8 +1,11 @@
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from fastapi.testclient import TestClient
+from pydantic import SecretStr, ValidationError
 from sqlalchemy import select, update
 
+from app.config import Settings, get_settings
 from app.main import app
 from app.models import User, UserSession
 from tests.conftest import PASSWORD
@@ -60,3 +63,28 @@ def test_cross_site_writes_are_refused(users):
     response = attempt(TestClient(app), password=PASSWORD)
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "CSRF_CHECK_FAILED"
+
+
+def test_only_the_web_app_can_call_the_api(users, monkeypatch):
+    monkeypatch.setattr(get_settings(), "proxy_secret", SecretStr("s" * 32))
+    client = TestClient(app, headers={"X-Requested-With": "test"})
+    for headers in ({}, {"X-Proxy-Secret": "wrong"}, {"X-Proxy-Secret": b"\xff"}):
+        assert client.get("/api/auth/me", headers=headers).status_code == 403
+    assert client.post("/api/public/webhooks/resend").status_code == 403
+    assert client.get("/healthz").status_code == 200  # Fly's health check has no secret.
+    client.headers["X-Proxy-Secret"] = "s" * 32
+    assert attempt(client, password=PASSWORD).status_code == 200
+
+
+def test_production_needs_a_proxy_secret():
+    production = {
+        "_env_file": None,
+        "environment": "production",
+        "cookie_secure": True,
+        "link_secret": "x" * 32,
+        "embeddings_mode": "disabled",
+    }
+    for weak in ("", "short"):
+        with pytest.raises(ValidationError, match="PROXY_SECRET"):
+            Settings(**production, proxy_secret=weak)
+    assert Settings(**production, proxy_secret="s" * 32).proxy_secret

@@ -1,4 +1,5 @@
 import logging
+import secrets
 import time
 import uuid
 
@@ -41,12 +42,22 @@ def _respond(error: AppError) -> JSONResponse:
     return JSONResponse(error.envelope(), status_code=error.status)
 
 
+def _from_web_app(request: Request) -> bool:
+    secret = get_settings().proxy_secret
+    if secret is None or request.url.path == "/healthz":
+        return True
+    sent = request.headers.get("x-proxy-secret", "")
+    return secrets.compare_digest(sent.encode(), secret.get_secret_value().encode())
+
+
 @app.middleware("http")
 async def request_context(request: Request, call_next):
     correlation_id.set(f"req_{uuid.uuid4().hex}")
     started = time.perf_counter()
     path = request.url.path
-    if (
+    if not _from_web_app(request):
+        response = _respond(AppError("FORBIDDEN", "Use the web app instead.", status=403))
+    elif (
         request.method not in SAFE_METHODS
         and "x-requested-with" not in request.headers
         and not path.startswith(WEBHOOKS)
