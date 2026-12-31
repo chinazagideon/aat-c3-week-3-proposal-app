@@ -8,6 +8,13 @@ os.environ.update(
     COOKIE_SECURE="false",
     SIMULATE_LLM="false",
     ANTHROPIC_API_KEY="",
+    OPENAI_API_KEY="",
+    PROXY_SECRET="",
+    NOTES_WEBHOOK_SECRET="",
+    EMAIL_CONTACT="hello@koya.example",
+    EMBEDDINGS_MODE="simulated",
+    AI_DAILY_CAP_USD="3",
+    AI_TOTAL_CAP_USD="15",
 )
 
 import json
@@ -40,15 +47,34 @@ INTAKE = {
     "project_scope": "Automate invoicing between the ERP and the bank feed.",
     "goals_and_objectives": "Cut manual work for the finance team.",
     "recommended_services": "Integration build, staff training",
+    "milestones": [
+        {"period": "Weeks 1-2", "name": "Discovery", "outcome": "An agreed process map"},
+        {"period": "Weeks 3-6", "name": "Build", "outcome": "Invoices post without retyping"},
+    ],
     "proposed_timeline": "6 weeks, starting in January",
-    "estimated_pricing": "$18,500 fixed price",
+    "currency": "USD",
+    "price_items": [
+        {"description": "Integration build", "amount": "15000"},
+        {"description": "Staff training", "amount": "3500"},
+    ],
+    "payments": [{"percent": 50, "trigger": "On signing"}, {"percent": 50, "trigger": "On handover"}],
+    "support_items": [],
+    "estimated_pricing": "Prices exclude tax.",
+    "valid_days": 30,
 }
 
 GOOD_DRAFT = {
     "introduction": "Thank you, [[CLIENT_NAME]]. [[COMPANY_NAME]] loses 12 hours a week to invoicing.",
     "project_scope": "We will connect the ERP to the bank feed.",
     "recommended_approach": "We suggest starting with a short discovery phase.",
-    "deliverables": "- Integration build\n- Staff training",
+    "not_included": ["Changes to the ERP itself"],
+    "deliverables": [
+        {"name": "Integration build", "description": "Links both systems", "done_when": "invoices post"},
+        {"name": "Staff training", "description": "", "done_when": "the team has used it"},
+    ],
+    "needed_from_client": ["Access to the ERP"],
+    "assumptions": ["The bank feed stays as it is"],
+    "success_measures": ["The finance team spends less time on invoices"],
     "missing_information": [],
 }
 
@@ -67,7 +93,10 @@ def clean(database):
     with engine.begin() as connection:
         connection.execute(text("ALTER TABLE audit_log DISABLE TRIGGER audit_log_append_only"))
         connection.execute(
-            text("TRUNCATE users, proposals, login_failures, audit_log, ai_usage RESTART IDENTITY CASCADE")
+            text(
+                "TRUNCATE users, proposals, login_failures, audit_log, ai_usage, provider_health, "
+                "webhook_events RESTART IDENTITY CASCADE"
+            )
         )
         connection.execute(text("ALTER TABLE audit_log ENABLE TRIGGER audit_log_append_only"))
 
@@ -84,10 +113,11 @@ def users(db):
         "sales": Role.SALESPERSON,
         "sales2": Role.SALESPERSON,
         "approver": Role.APPROVER,
+        "manager": Role.MANAGER,
         "admin": Role.ADMIN,
     }
     made = {
-        key: User(email=f"{key}@test.example", name=key, role=role, password_hash=PASSWORD_HASH)
+        key: User(email=f"{key}@test.example", name=key, roles=[role], password_hash=PASSWORD_HASH)
         for key, role in accounts.items()
     }
     db.add_all(made.values())
@@ -110,6 +140,7 @@ class FakeProvider:
     """Stands in for the network. Each step is a draft, raw text, a Completion or an error."""
 
     name = "anthropic"
+    model = "claude-opus-5-6"
 
     def __init__(self, *steps):
         self.steps = list(steps)
@@ -125,11 +156,13 @@ class FakeProvider:
         if isinstance(step, Completion):
             return step
         body = step if isinstance(step, str) else json.dumps(step)
-        return Completion(body, None, "claude-opus-5-6", 1000, 500)
+        return Completion(body, None, self.model, 1000, 500)
 
 
 @pytest.fixture
 def provider(monkeypatch):
+    monkeypatch.setattr(gateway, "_WAIT_SECONDS", 0)
+
     def install(*steps) -> FakeProvider:
         fake = FakeProvider(*steps)
         monkeypatch.setattr(gateway, "get_provider", lambda name: fake)

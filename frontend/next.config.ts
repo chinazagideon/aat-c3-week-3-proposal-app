@@ -1,7 +1,6 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  output: "standalone",
   poweredByHeader: false,
   // Every page is private and per-user, so nothing is prerendered with data or kept
   // mounted between routes. That is why cacheComponents is off.
@@ -25,6 +24,8 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      // The address is the client's password, so no other site may be told it. Later entries win.
+      { source: "/p/:token", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
     ];
   },
 };

@@ -1,15 +1,19 @@
 import json
 import logging
+import re
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from alembic import command
 from alembic.autogenerate import compare_metadata
+from alembic.config import Config
 from alembic.migration import MigrationContext
 from sqlalchemy import delete, select, text, update
 from sqlalchemy.exc import DBAPIError
 
+from app.config import get_settings
 from app.db import engine
-from app.llm.providers import Completion, provider_error
+from app.llm.providers import Completion, ProviderError
 from app.logs import JsonFormatter
 from app.models import AiUsage, AuditEntry, Base, Job, Proposal, ProposalContent, ProposalMask
 from app.worker import run_once
@@ -49,11 +53,15 @@ def test_complete_intake_becomes_a_draft(sign_in, provider, db):
     assert text["introduction"].startswith("Thank you, Dana Reyes. Acme Robotics Ltd")
     assert text["pricing"] == INTAKE["estimated_pricing"]
     assert text["timeline"] == INTAKE["proposed_timeline"]
-    assert "[[" not in json.dumps(proposal["content"])
+    assert "**Not included**\n\n- Changes to the ERP itself" in text["project_scope"]
+    assert "- **Integration build:** Links both systems. **Done when** invoices post." in text["deliverables"]
+    assert "Access to the ERP" in text["client_needs"] and "bank feed stays" in text["client_needs"]
+    assert "Sam Sales at hello@koya.example" in text["next_steps"]
+    assert not re.search(r"\[\[[A-Z]", json.dumps(proposal["content"]))
     assert proposal["content"]["missing_information"] == []
 
     prompt = fake.prompts[0]
-    for secret in ("Dana", "Reyes", "Acme", "18,500", "6 weeks"):
+    for secret in ("Dana", "Reyes", "Acme", "15000", "Discovery", "6 weeks"):
         assert secret not in prompt
     assert db.scalar(select(AiUsage.cost_usd)) > 0
 
@@ -63,7 +71,9 @@ def test_gaps_are_marked_and_never_filled_by_the_ai(sign_in, provider):
         sign_in("sales"),
         provider,
         GOOD_DRAFT | {"missing_information": ["Who signs off the project"]},
-        proposed_timeline="",
+        milestones=[],
+        price_items=[],
+        payments=[],
         estimated_pricing="",
         recommended_services="",
         goals_and_objectives="",
@@ -74,7 +84,8 @@ def test_gaps_are_marked_and_never_filled_by_the_ai(sign_in, provider):
         assert text[key].startswith("[MISSING: ")
     assert "[MISSING: Goals and objectives]" in text["introduction"]
     assert "Who signs off the project" in proposal["content"]["missing_information"]
-    assert "Estimated pricing" in proposal["content"]["missing_information"]
+    assert {"Price", "Payment schedule", "Milestones"} <= set(proposal["content"]["missing_information"])
+    assert text["success_measures"] == ""  # Never guessed: it has nothing to go on.
 
 
 def test_required_details_block_generation(sign_in, db):
@@ -91,10 +102,13 @@ def test_required_details_block_generation(sign_in, db):
         "not json",
         GOOD_DRAFT | {"introduction": "Hello [[CEO_NAME]] of [[COMPANY_NAME]]"},
         GOOD_DRAFT | {"introduction": "Hello there"},
-        GOOD_DRAFT | {"deliverables": "Integration build for $9,999"},
+        GOOD_DRAFT | {"not_included": ["Anything over $9,999"]},
         GOOD_DRAFT | {"recommended_approach": "Done in 3 weeks"},
         GOOD_DRAFT | {"recommended_approach": "<script>x</script>"},
         GOOD_DRAFT | {"extra": "field"},
+        GOOD_DRAFT | {"needed_from_client": []},
+        GOOD_DRAFT | {"assumptions": ["One line\n# and a heading"]},
+        GOOD_DRAFT | {"deliverables": [{"name": "Build", "description": "x", "done_when": " "}]},
         Completion("{", "max_tokens", "claude-opus-5-6", 10, 10),
         Completion("", "refusal", "claude-opus-5-6", 10, 10),
         Completion("", "schema_enforcement_failed", "claude-opus-5-6", 10, 10),
@@ -117,7 +131,9 @@ def test_bad_output_is_retried_once_then_fails_safely(sign_in, provider, db, bad
 
 def test_provider_outage_keeps_input_and_can_be_retried(sign_in, provider, db):
     client = sign_in("sales")
-    proposal, _ = drafted(client, provider, provider_error("LLM_TIMEOUT", "Too slow.", retryable=True))
+    slow = ProviderError("LLM_TIMEOUT", "Too slow.", retryable=True, maybe_billed=True)
+    proposal, _ = drafted(client, provider, slow, slow)
+    assert proposal["failure"]["code"] == "LLM_TIMEOUT"
     assert proposal["status"] == "GENERATION_FAILED"
     assert proposal["intake"] == INTAKE
     # The failure can be traced back to the request that caused it.
@@ -173,12 +189,12 @@ def test_details_are_locked_while_generating(sign_in):
 def test_changing_details_marks_the_draft_stale(sign_in, provider):
     client = sign_in("sales")
     proposal, _ = drafted(client, provider)
-    assert proposal["content"]["is_stale"] is False
+    assert proposal["content"]["may_be_outdated"] is False
     changed = client.put(
         f"/api/proposals/{proposal['id']}/intake",
-        json={"version": proposal["version"], "intake": INTAKE | {"estimated_pricing": "$20,000"}},
+        json={"version": proposal["version"], "intake": INTAKE | {"client_needs_summary": "New needs."}},
     ).json()
-    assert changed["content"]["is_stale"] is True
+    assert changed["content"]["may_be_outdated"] is True
 
 
 @pytest.mark.parametrize("who", ["sales2", "approver", "admin"])
@@ -237,7 +253,63 @@ def test_dead_worker_is_recovered_then_given_up_on(sign_in, provider, db):
     assert run_once()
     given_up = reload(client, proposal)
     assert given_up["failure"]["code"] == "WORKER_INTERRUPTED"
-    assert given_up["content"]["number"] == 1  # The earlier draft survives.
+    assert (given_up["status"], given_up["content"]["number"]) == (
+        "IN_REVIEW",
+        1,
+    )  # The earlier draft survives.
+
+
+@pytest.mark.parametrize(
+    ("steps", "code"),
+    [
+        ([ProviderError("LLM_AUTH_FAILED", "Bad key.", retryable=False)], "LLM_AUTH_FAILED"),
+        (["junk", "junk"], "LLM_OUTPUT_INVALID"),
+        ([RuntimeError("bug")], "INTERNAL_ERROR"),
+    ],
+)
+def test_failing_to_generate_again_keeps_the_earlier_draft_usable(sign_in, provider, db, steps, code):
+    client = sign_in("sales")
+    before, _ = drafted(client, provider)
+    provider(*steps)
+    assert generate(client, before).status_code == 202
+    assert run_once()
+    after = reload(client, before)
+    assert (after["status"], after["failure"]["code"]) == ("IN_REVIEW", code)
+    assert after["failure"]["draft_kept"] is True
+    assert after["content"] == before["content"]
+    assert {"edit_sections", "submit", "generate"} <= set(after["actions"])
+    entry = db.scalar(select(AuditEntry).where(AuditEntry.event == "generation.failed"))
+    assert (entry.to_status, entry.details["draft_kept"]) == ("IN_REVIEW", True)
+    attention = client.get("/api/proposals/dashboard").json()["attention"]
+    assert [a["reason"] for a in attention] == ["generation_failed"]
+
+    url = f"/api/proposals/{after['id']}/sections/introduction"
+    edited = client.put(url, json={"version": after["version"], "body": "Hello."})
+    assert edited.status_code == 200 and edited.json()["failure"] is None
+    assert client.get("/api/proposals/dashboard").json()["attention"] == []
+
+
+def test_drafts_locked_by_an_earlier_failure_are_unlocked(sign_in, provider, db):
+    client = sign_in("sales")
+    stuck, _ = drafted(client, provider)
+    empty, _ = drafted(client, provider, "junk", "junk")
+    config = Config("alembic.ini")
+    command.downgrade(config, "0010")
+    try:
+        db.execute(
+            update(Proposal)
+            .where(Proposal.id == stuck["id"])
+            .values(status="GENERATION_FAILED", failure={"code": "LLM_TIMEOUT", "message": "Too slow."})
+        )
+        db.commit()
+    finally:
+        command.upgrade(config, "head")
+    after = reload(client, stuck)
+    assert (after["status"], after["version"]) == ("IN_REVIEW", stuck["version"] + 1)
+    assert after["failure"]["draft_kept"] is True
+    assert reload(client, empty)["status"] == "GENERATION_FAILED"
+    entries = db.scalars(select(AuditEntry).where(AuditEntry.event == "draft.unlocked")).all()
+    assert [str(e.proposal_id) for e in entries] == [stuck["id"]]
 
 
 def test_worker_that_lost_its_lease_saves_nothing(sign_in, provider, db):
@@ -298,7 +370,7 @@ def test_logs_do_not_contain_client_details(sign_in, provider, capsys):
         root.removeHandler(handler)
     output = "\n".join(lines)
     assert "job crashed" in output and "RuntimeError" in output
-    for secret in ("Dana", "Reyes", "Acme", "18,500"):
+    for secret in ("Dana", "Reyes", "Acme", "15000"):
         assert secret not in output
 
 
@@ -318,3 +390,35 @@ def test_errors_share_one_shape(sign_in):
 def test_migrations_match_models():
     with engine.connect() as connection:
         assert compare_metadata(MigrationContext.configure(connection), Base.metadata) == []
+
+
+def lost(**more):
+    return ProviderError("LLM_TIMEOUT", "Too slow.", retryable=True, maybe_billed=True, **more)
+
+
+def test_calls_without_an_answer_count_as_spent(sign_in, provider, db):
+    client = sign_in("sales")
+    proposal, _ = drafted(client, provider, lost(), GOOD_DRAFT)
+    assert proposal["status"] == "IN_REVIEW"  # The second try saved it.
+    unknown, ok = db.scalars(select(AiUsage).order_by(AiUsage.id)).all()
+    assert (unknown.outcome, ok.outcome) == ("unknown", "ok")
+    assert unknown.output_tokens == get_settings().llm_max_output_tokens
+    assert unknown.input_tokens > ok.input_tokens and unknown.cost_usd > ok.cost_usd > 0
+
+
+@pytest.mark.parametrize("code", ["LLM_RATE_LIMITED", "LLM_UNREACHABLE", "LLM_AUTH_FAILED"])
+def test_calls_that_were_refused_cost_nothing(sign_in, provider, db, code):
+    refused = ProviderError(code, "No.", retryable=code != "LLM_AUTH_FAILED")
+    proposal, fake = drafted(sign_in("sales"), provider, refused, refused)
+    assert proposal["failure"]["code"] == code
+    assert len(fake.prompts) == (1 if code == "LLM_AUTH_FAILED" else 2)
+    assert db.scalars(select(AiUsage)).all() == []
+
+
+def test_an_estimate_can_reach_the_limit_and_stops_the_retry(sign_in, provider, db):
+    client = sign_in("sales")
+    with spend(db, "2.95"):
+        proposal, fake = drafted(client, provider, lost(), GOOD_DRAFT)
+    assert len(fake.prompts) == 1
+    assert proposal["failure"]["code"] == "LLM_TIMEOUT"
+    assert generate(client, proposal).json()["error"]["code"] == "AI_BUDGET_REACHED"

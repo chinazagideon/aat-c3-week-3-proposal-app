@@ -1,11 +1,47 @@
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
-// The browser only ever talks to this app. The API stays on the private network, and
-// the session cookie stays first-party.
-const FORWARDED = ["accept", "content-type", "cookie", "x-requested-with"];
-const RETURNED = ["content-type", "cache-control", "x-correlation-id"];
-const TIMEOUT_MS = 30_000;
+// The browser only ever talks to this app. The API refuses anyone without
+// PROXY_SECRET, and the session cookie stays first-party.
+const FORWARDED = [
+  "accept",
+  "content-type",
+  "cookie",
+  "x-requested-with",
+  "x-file-name",
+  "user-agent",
+  // Signatures on webhooks from the email provider and the call notetaker. The API checks them.
+  "svix-id",
+  "svix-timestamp",
+  "svix-signature",
+  "webhook-id",
+  "webhook-timestamp",
+  "webhook-signature",
+];
+const RETURNED = ["content-type", "content-disposition", "cache-control", "x-correlation-id"];
+// Longer than the API's own limit for making a PDF.
+const TIMEOUT_MS = 45_000;
+// In seconds. Leaves time to answer after our own timeout.
+export const maxDuration = 60;
+const MAX_BODY_BYTES = 1_000_000;
+// Vercel refuses requests over 4.5 MB.
+const MAX_FILE_BYTES = 4 * 1024 * 1024;
+const UPLOADS = /^\/api\/(library|proposals\/[^/]+\/files)$/;
+
+/** The same shape as the API's own errors. */
+function failure(status: number, code: string, message: string, retryable: boolean) {
+  const correlationId = `web_${randomUUID()}`;
+  const error = {
+    code,
+    stage: "gateway",
+    message,
+    correlation_id: correlationId,
+    proposal_id: null,
+    retryable,
+    timestamp: new Date().toISOString(),
+  };
+  return { correlationId, reply: Response.json({ error }, { status }) };
+}
 
 async function forward(request: NextRequest): Promise<Response> {
   const origin = process.env.API_ORIGIN ?? "http://127.0.0.1:8000";
@@ -15,10 +51,15 @@ async function forward(request: NextRequest): Promise<Response> {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
-  // Set by Fly's edge, so visitors can't fake it. Renamed because the proxy in front of the
-  // API may overwrite the original. An "x-client-ip" sent by a visitor is never forwarded.
-  const clientIp = request.headers.get("fly-client-ip");
+  if (process.env.PROXY_SECRET) headers.set("x-proxy-secret", process.env.PROXY_SECRET);
+  // Set by Vercel's edge. Renamed because the proxy in front of the API may overwrite the
+  // original. An "x-client-ip" or "x-proxy-secret" sent by a visitor is never forwarded.
+  const clientIp = request.headers.get("x-vercel-forwarded-for");
   if (clientIp) headers.set("x-client-ip", clientIp);
+  const limit = UPLOADS.test(request.nextUrl.pathname) ? MAX_FILE_BYTES : MAX_BODY_BYTES;
+  if (Number(request.headers.get("content-length") ?? 0) > limit) {
+    return failure(413, "TOO_BIG", "That's too big to send.", false).reply;
+  }
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
   try {
     const upstream = await fetch(target, {
@@ -37,31 +78,24 @@ async function forward(request: NextRequest): Promise<Response> {
     for (const cookie of upstream.headers.getSetCookie()) reply.append("set-cookie", cookie);
     return new Response(upstream.body, { status: upstream.status, headers: reply });
   } catch (cause) {
-    const correlationId = `web_${randomUUID()}`;
+    const { reply, correlationId } = failure(
+      502,
+      "API_UNREACHABLE",
+      "We can't reach the server right now. Nothing you typed is lost. Try again.",
+      true,
+    );
     console.error(
       JSON.stringify({
         level: "ERROR",
         message: "api unreachable",
         correlation_id: correlationId,
-        path: request.nextUrl.pathname,
+        // A client's link is their password, so it stays out of the logs.
+        path: request.nextUrl.pathname.replace(/^(\/api\/public\/proposals\/).*/, "$1[token]"),
         reason: cause instanceof Error ? cause.name : "unknown",
       }),
     );
-    return Response.json(
-      {
-        error: {
-          code: "API_UNREACHABLE",
-          stage: "gateway",
-          message: "We can't reach the server right now. Nothing you typed is lost. Try again.",
-          correlation_id: correlationId,
-          proposal_id: null,
-          retryable: true,
-          timestamp: new Date().toISOString(),
-        },
-      },
-      { status: 502 },
-    );
+    return reply;
   }
 }
 
-export { forward as GET, forward as POST, forward as PUT };
+export { forward as GET, forward as POST, forward as PUT, forward as DELETE };

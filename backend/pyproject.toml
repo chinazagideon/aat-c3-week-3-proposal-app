@@ -8,10 +8,17 @@ dependencies = [
     "argon2-cffi>=25.1.0",
     "email-validator>=2.4.0",
     "fastapi>=0.170.2",
+    "httpx2>=2.18.4",
+    "markdown-it-py>=4.4.0",
+    "openai>=3.76.1",
+    "pgvector>=0.5.1",
     "psycopg[binary]>=3.3.11",
     "pydantic-settings>=2.16.4",
+    "pypdf[crypto]>=7.4.2",
+    "python-docx>=1.2.0",
     "sqlalchemy>=2",
     "uvicorn[standard]>=0.58.0",
+    "weasyprint>=70.0",
 ]
 
 [dependency-groups]
@@ -33,5 +40,9 @@ ignore = ["UP046", "UP047"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S"]
+"tests/test_offer.py" = ["S", "E501"]
+"tests/test_overview.py" = ["S", "E501"]
 "evals/briefs.py" = ["E501"]
+"evals/judge.py" = ["E501"]
+"evals/material.py" = ["E501"]
 "migrations/versions/*" = ["I", "UP", "E501"]

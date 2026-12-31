@@ -1,129 +1,34 @@
 import uuid
 
-from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import content, lifecycle
-from app.errors import AppError, not_found, stale_version
+from app import content, extracting, lifecycle
+from app.config import get_settings
+from app.errors import AppError
 from app.llm import gateway
 from app.masking import Masker
 from app.models import AuditEntry, Job, Proposal, ProposalContent, ProposalMask, Role, Status, User
-from app.schemas import (
-    ContentOut,
-    Intake,
-    ProposalOut,
-    ProposalPage,
-    ProposalSummary,
-    ReadyIntake,
-    fingerprint,
+from app.schemas import Intake, ProposalOut, ProposalOutline, ReadyIntake, fingerprint
+from app.services import approvals, files, jobs, search
+from app.services.access import (
+    get_readable,
+    get_visible,
+    latest_content,
+    lock_for_worker,
+    lock_own,
+    require_details,
+    wrong_state,
 )
-from app.services import jobs
-
-# What an approver may open. Drafts stay private to their owner.
-APPROVER_VISIBLE = (
-    Status.PENDING_APPROVAL,
-    Status.APPROVED,
-    Status.DELIVERING,
-    Status.DELIVERY_FAILED,
-    Status.DELIVERY_UNCERTAIN,
-    Status.SENT,
-)
+from app.services.present import present, saved
 
 
-def _visible(user: User):
-    query = select(Proposal)
-    if user.role == Role.SALESPERSON:
-        return query.where(Proposal.owner_id == user.id)
-    if user.role == Role.APPROVER:
-        return query.where(Proposal.status.in_(APPROVER_VISIBLE))
-    return query.where(False)
-
-
-def _get(db: Session, user: User, proposal_id: uuid.UUID) -> Proposal:
-    proposal = db.scalar(_visible(user).where(Proposal.id == proposal_id))
-    if proposal is None:
-        raise not_found()
-    return proposal
-
-
-def _lock_own(db: Session, user: User, proposal_id: uuid.UUID, version: int) -> Proposal:
-    if user.role != Role.SALESPERSON:
-        raise not_found()
-    proposal = db.scalar(
-        select(Proposal).where(Proposal.id == proposal_id, Proposal.owner_id == user.id).with_for_update()
-    )
-    if proposal is None:
-        raise not_found()
-    if proposal.version != version:
-        raise stale_version(str(proposal_id))
-    return proposal
-
-
-def latest_content(db: Session, proposal_id: uuid.UUID) -> ProposalContent | None:
-    return db.scalar(
-        select(ProposalContent)
-        .where(ProposalContent.proposal_id == proposal_id)
-        .order_by(ProposalContent.number.desc())
-        .limit(1)
-    )
-
-
-def present(db: Session, user: User, proposal: Proposal) -> ProposalOut:
-    intake = Intake.model_validate(proposal.intake)
-    latest = latest_content(db, proposal.id)
-    status = Status(proposal.status)
-    owns = proposal.owner_id == user.id
-    return ProposalOut(
-        id=proposal.id,
-        status=status,
-        version=proposal.version,
-        intake=intake,
-        failure=proposal.failure,
-        content=ContentOut(
-            number=latest.number,
-            sections=latest.sections["items"],
-            missing_information=latest.missing_information,
-            provider=latest.provider,
-            model=latest.model,
-            used_fallback=latest.used_fallback,
-            created_at=latest.created_at,
-            is_stale=latest.intake_hash != intake.fingerprint(),
-        )
-        if latest
-        else None,
-        can_edit=owns and status in lifecycle.INTAKE_EDITABLE,
-        can_generate=owns and Status.GENERATING in lifecycle.ALLOWED[status],
-        created_at=proposal.created_at,
-        updated_at=proposal.updated_at,
-    )
-
-
-def list_page(db: Session, user: User, offset: int, limit: int) -> ProposalPage:
-    rows = db.scalars(
-        _visible(user).order_by(Proposal.updated_at.desc(), Proposal.id).offset(offset).limit(limit + 1)
-    ).all()
-    return ProposalPage(
-        items=[
-            ProposalSummary(
-                id=p.id,
-                status=p.status,
-                client_name=p.intake.get("client_name", ""),
-                company_name=p.intake.get("company_name", ""),
-                updated_at=p.updated_at,
-            )
-            for p in rows[:limit]
-        ],
-        next_offset=offset + limit if len(rows) > limit else None,
-    )
-
-
-def get(db: Session, user: User, proposal_id: uuid.UUID) -> ProposalOut:
-    return present(db, user, _get(db, user, proposal_id))
+def get(db: Session, user: User, proposal_id: uuid.UUID) -> ProposalOut | ProposalOutline:
+    return present(db, user, get_visible(db, user, proposal_id))
 
 
 def create(db: Session, user: User, intake: Intake) -> ProposalOut:
-    if user.role != Role.SALESPERSON:
+    if Role.SALESPERSON not in user.roles:
         raise AppError("FORBIDDEN", "Only salespeople can create proposals.", status=403)
     proposal = Proposal(
         id=uuid.uuid4(), owner_id=user.id, status=Status.DRAFT, intake=intake.model_dump(mode="json")
@@ -133,77 +38,125 @@ def create(db: Session, user: User, intake: Intake) -> ProposalOut:
     lifecycle.record(
         db, "proposal.created", proposal_id=proposal.id, actor_id=user.id, to_status=Status.DRAFT
     )
-    db.commit()
-    db.refresh(proposal)
-    return present(db, user, proposal)
+    return saved(db, user, proposal)
 
 
 def update_intake(
     db: Session, user: User, proposal_id: uuid.UUID, version: int, intake: Intake
 ) -> ProposalOut:
-    proposal = _lock_own(db, user, proposal_id, version)
-    if Status(proposal.status) not in lifecycle.INTAKE_EDITABLE:
-        raise AppError(
-            "PROPOSAL_LOCKED",
-            "This proposal can't be edited right now.",
-            status=409,
-            proposal_id=str(proposal_id),
-        )
+    proposal = lock_own(db, user, proposal_id, version)
+    if Status(proposal.status) not in lifecycle.DETAILS_EDITABLE:
+        raise wrong_state(proposal, "These details can't be changed right now.")
     after = intake.model_dump(mode="json")
-    changed = sorted(k for k in after if after[k] != proposal.intake.get(k))
-    if changed:
-        proposal.intake = after
-        lifecycle.touch(proposal)
-        # Field names only: the audit log never holds client details.
-        lifecycle.record(
+    # Through the model, so a field added since this was saved doesn't look like a change.
+    before = Intake.model_validate(proposal.intake).model_dump(mode="json")
+    changed = sorted(k for k in after if after[k] != before[k])
+    if not changed:
+        return present(db, user, proposal)
+    approvals.reopen(db, proposal, user)
+    proposal.intake = after
+    if proposal.extraction:
+        proposal.extraction = extracting.settle(proposal.extraction, set(changed))
+    lifecycle.touch(proposal)
+    # Field names only: the audit log never holds client details.
+    lifecycle.record(
+        db, "proposal.details_changed", proposal_id=proposal.id, actor_id=user.id, details={"fields": changed}
+    )
+    latest = latest_content(db, proposal.id)
+    if latest and set(changed) & content.ENTERED_FIELDS:
+        # Price and timeline are plain copies, so the draft follows without asking the AI.
+        add_content(
             db,
-            "proposal.details_changed",
-            proposal_id=proposal.id,
-            actor_id=user.id,
-            details={"fields": changed},
+            proposal,
+            latest,
+            content.with_entered(latest.sections["items"], intake),
+            "details_synced",
+            user.id,
         )
-    db.commit()
-    db.refresh(proposal)
-    return present(db, user, proposal)
+    return saved(db, user, proposal)
 
 
-def _ready(proposal: Proposal) -> ReadyIntake:
-    try:
-        return ReadyIntake.model_validate(proposal.intake)
-    except ValidationError as exc:
-        fields = []
-        for error in exc.errors(include_input=False, include_url=False):
-            name = str(error["loc"][0])
-            blank = not proposal.intake.get(name)
-            fields.append(
-                {
-                    "field": name,
-                    "message": "Fill this in before generating."
-                    if blank
-                    else "This doesn't look right. Check it.",
-                }
-            )
+def add_content(
+    db: Session,
+    proposal: Proposal,
+    previous: ProposalContent,
+    sections: list[dict],
+    change: str,
+    actor_id: uuid.UUID | None,
+    **details: object,
+) -> ProposalContent:
+    """Save changed text as a new snapshot. The caller holds the proposal lock."""
+    new = ProposalContent(
+        proposal_id=proposal.id,
+        number=previous.number + 1,
+        sections={"items": sections},
+        missing_information=content.gaps(sections),
+        content_hash=fingerprint(sections),
+        source_hash=previous.source_hash,
+        change=change,
+        provider=previous.provider,
+        model=previous.model,
+        prompt_version=previous.prompt_version,
+        used_fallback=previous.used_fallback,
+        from_template=previous.from_template,
+        sources=previous.sources,
+    )
+    db.add(new)
+    lifecycle.record(
+        db,
+        f"content.{change}",
+        proposal_id=proposal.id,
+        actor_id=actor_id,
+        details={"content_number": new.number, "content_hash": new.content_hash, **details},
+    )
+    return new
+
+
+def ready_intake(proposal: Proposal) -> ReadyIntake:
+    return require_details(
+        proposal,
+        ReadyIntake,
+        "Some required details are missing. Fill them in, then generate the proposal.",
+        "Fill this in before generating.",
+    )
+
+
+def check_conflicts(proposal: Proposal) -> None:
+    if proposal.extraction and proposal.extraction["conflicts"]:
         raise AppError(
-            "INTAKE_INCOMPLETE",
-            "Some required details are missing. Fill them in, then generate the proposal.",
-            status=422,
-            stage="intake",
+            "CONFLICTS_OPEN",
+            "The call notes and the form disagree. Choose which is right for each one, then generate.",
+            status=409,
+            stage="extraction",
             proposal_id=str(proposal.id),
-            fields=fields,
-        ) from None
+        )
 
 
 def request_generation(db: Session, user: User, proposal_id: uuid.UUID, version: int) -> ProposalOut:
-    proposal = _lock_own(db, user, proposal_id, version)
+    proposal = lock_own(db, user, proposal_id, version)
     if Status.GENERATING in lifecycle.ALLOWED[Status(proposal.status)]:
-        _ready(proposal)
+        ready_intake(proposal)
+        check_conflicts(proposal)
+        files.check_all_read(db, proposal.id)
         gateway.check_budget(db)
     lifecycle.transition(db, proposal, Status.GENERATING, "generation.requested", actor_id=user.id)
     proposal.failure = None
+    # Generating is how the salesperson confirms the details. The quotes stay beside the price rows.
+    proposal.extraction = extracting.only_quotes(proposal.extraction)
     jobs.enqueue(db, jobs.GENERATE, proposal.id, user.id)
+    return saved(db, user, proposal)
+
+
+def ask_model(db: Session, proposal: Proposal, intake: Intake, request: gateway.Request) -> gateway.Result:
+    """Call the gateway with this proposal's placeholders, and remember any new ones."""
+    stored = db.get(ProposalMask, proposal.id, populate_existing=True)
+    masker = Masker(intake, stored.mapping if stored else None)
     db.commit()
-    db.refresh(proposal)
-    return present(db, user, proposal)
+    try:
+        return gateway.run(db, request, masker, proposal.id)
+    finally:
+        db.merge(ProposalMask(proposal_id=proposal.id, mapping=masker.mapping))
+        db.commit()
 
 
 def generate(db: Session, job: Job) -> None:
@@ -212,39 +165,35 @@ def generate(db: Session, job: Job) -> None:
     if proposal is None or proposal.status != Status.GENERATING:
         db.rollback()
         return
-    intake = _ready(proposal)
-    stored = db.get(ProposalMask, proposal.id, populate_existing=True)
-    masker = Masker(intake, stored.mapping if stored else None)
-    db.commit()
-    try:
-        result = gateway.run(
-            db,
-            gateway.Request(
-                task="generation",
-                system=content.SYSTEM_PROMPT,
-                documents=content.source_documents(intake),
-                instruction=content.instruction(intake),
-                schema=content.DraftOutput,
-                check=content.check_draft,
-            ),
-            masker,
-            proposal.id,
-        )
-    finally:
-        db.merge(ProposalMask(proposal_id=proposal.id, mapping=masker.mapping))
-        db.commit()
-    sections, missing = content.assemble(intake, result.output)
+    intake = ready_intake(proposal)
+    documents = content.source_documents(intake)
+    found = search.search(db, proposal, [text for _, text in documents])
+    system, prompt_version = content.with_files(
+        content.SYSTEM_PROMPT, content.PROMPT_VERSION, found.documents
+    )
+    result = ask_model(
+        db,
+        proposal,
+        intake,
+        gateway.Request(
+            task="generation",
+            system=system,
+            documents=documents + found.documents,
+            instruction=content.instruction(intake),
+            schema=content.DraftOutput,
+            check=content.no_amounts_from(found.documents, documents, content.check_draft),
+        ),
+    )
+    sections, missing = content.assemble(intake, result.output, get_settings().email_contact or "")
 
     owned = jobs.still_ours(db, job.id, job.lock_token)
     if owned is None:
         db.rollback()
         return
-    proposal = db.scalars(
-        select(Proposal)
-        .where(Proposal.id == job.proposal_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    ).one()
+    proposal = lock_for_worker(db, job.proposal_id)
+    if proposal is None:
+        db.rollback()
+        return
     previous = latest_content(db, proposal.id)
     number = previous.number + 1 if previous else 1
     content_hash = fingerprint(sections)
@@ -255,10 +204,12 @@ def generate(db: Session, job: Job) -> None:
             sections={"items": sections},
             missing_information=missing,
             content_hash=content_hash,
-            intake_hash=intake.fingerprint(),
+            source_hash=content.source_fingerprint(intake),
             provider=result.provider,
             model=result.model,
-            prompt_version=content.PROMPT_VERSION,
+            prompt_version=prompt_version,
+            used_fallback=result.used_fallback,
+            sources=found.sources(),
         )
     )
     lifecycle.transition(
@@ -272,8 +223,11 @@ def generate(db: Session, job: Job) -> None:
             "content_hash": content_hash,
             "provider": result.provider,
             "model": result.model,
-            "prompt_version": content.PROMPT_VERSION,
+            "prompt_version": prompt_version,
+            "files_used": len(found.items),
+            "search_limited": found.limited,
             "attempts": result.attempts,
+            "fallback_reason": result.fallback_reason,
             "gaps": len(missing),
         },
     )
@@ -282,32 +236,30 @@ def generate(db: Session, job: Job) -> None:
 
 
 def generation_failed(db: Session, job: Job, error: AppError) -> None:
+    """An earlier draft is still good, so go back to it and say what happened."""
     owned = jobs.still_ours(db, job.id, job.lock_token)
     if owned is None:
         db.rollback()
         return
     jobs.finish(owned, error.code)
-    proposal = db.scalar(
-        select(Proposal)
-        .where(Proposal.id == job.proposal_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
+    proposal = lock_for_worker(db, job.proposal_id)
     if proposal is not None and proposal.status == Status.GENERATING:
-        proposal.failure = error.envelope()["error"] | {"proposal_id": str(proposal.id)}
+        kept = latest_content(db, proposal.id) is not None
+        proposal.failure = error.envelope()["error"] | {"proposal_id": str(proposal.id), "draft_kept": kept}
         lifecycle.transition(
             db,
             proposal,
-            Status.GENERATION_FAILED,
+            Status.IN_REVIEW if kept else Status.GENERATION_FAILED,
             "generation.failed",
             actor_id=job.actor_id,
-            details={"code": error.code, "stage": error.stage},
+            details={"code": error.code, "stage": error.stage, "draft_kept": kept},
         )
     db.commit()
 
 
 def history(db: Session, user: User, proposal_id: uuid.UUID) -> list[dict]:
-    _get(db, user, proposal_id)
+    """Managers follow every proposal's. It holds no text, so drafts stay private."""
+    (get_visible if Role.MANAGER in user.roles else get_readable)(db, user, proposal_id)
     rows = db.execute(
         select(AuditEntry, User.name)
         .outerjoin(User, User.id == AuditEntry.actor_id)
@@ -315,6 +267,11 @@ def history(db: Session, user: User, proposal_id: uuid.UUID) -> list[dict]:
         .order_by(AuditEntry.id.desc())
         .limit(200)
     ).all()
+    moves = {entry.id: entry.details for entry, _ in rows if entry.event == "proposal.transferred"}
+    people = {uuid.UUID(who) for move in moves.values() for who in (move["from"], move["to"])}
+    names = {
+        str(who): name for who, name in db.execute(select(User.id, User.name).where(User.id.in_(people)))
+    }
     return [
         {
             "id": entry.id,
@@ -324,6 +281,8 @@ def history(db: Session, user: User, proposal_id: uuid.UUID) -> list[dict]:
             "from_status": entry.from_status,
             "to_status": entry.to_status,
             "correlation_id": entry.correlation_id,
+            "moved_from": names.get(moves[entry.id]["from"]) if entry.id in moves else None,
+            "moved_to": names.get(moves[entry.id]["to"]) if entry.id in moves else None,
         }
         for entry, name in rows
     ]

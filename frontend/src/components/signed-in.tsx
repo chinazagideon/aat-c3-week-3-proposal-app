@@ -6,6 +6,7 @@ import { createContext, use, useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { FailureNotice } from "@/components/ui/notice";
 import { api, ApiError, keys, type Role, type User } from "@/lib/api";
+import { roleNames } from "@/lib/labels";
 
 const UserContext = createContext<User | null>(null);
 
@@ -15,11 +16,12 @@ export function useUser(): User {
   return user;
 }
 
-const ROLE: Record<Role, string> = {
-  SALESPERSON: "Salesperson",
-  APPROVER: "Approver",
-  ADMIN: "Admin",
-};
+const PAGES: { href: string; label: string; role: Role }[] = [
+  { href: "/role-requests", label: "Role requests", role: "MANAGER" },
+  { href: "/library", label: "Company library", role: "ADMIN" },
+  { href: "/ai-settings", label: "AI settings", role: "ADMIN" },
+  { href: "/people", label: "People", role: "ADMIN" },
+];
 
 export function SignedIn({ children }: { children: ReactNode }) {
   // Checked once per load. Re-checking later could redirect away from unsaved typing.
@@ -56,6 +58,8 @@ export function SignedIn({ children }: { children: ReactNode }) {
     );
   }
   if (!me.data) return <p className="p-6 text-muted">Loading…</p>;
+  const { roles } = me.data;
+  const pages = PAGES.filter((page) => roles.includes(page.role));
 
   return (
     <UserContext value={me.data}>
@@ -64,9 +68,19 @@ export function SignedIn({ children }: { children: ReactNode }) {
           <Link href="/" className="font-semibold">
             Koya Talent <span className="font-normal text-muted">Proposals</span>
           </Link>
-          <div className="flex items-center gap-2 text-sm">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+            {pages.length > 0 && (
+              <nav aria-label="Manage" className="flex flex-wrap gap-x-4 gap-y-1">
+                {pages.map(({ href, label }) => (
+                  <Link key={href} href={href} className="text-brand underline-offset-4 hover:underline">
+                    {label}
+                  </Link>
+                ))}
+              </nav>
+            )}
             <span className="text-muted">
-              {me.data.name}, {ROLE[me.data.role]}
+              {me.data.name}
+              {me.data.roles.length > 0 && `, ${roleNames(me.data.roles)}`}
             </span>
             <Button variant="quiet" onClick={signOut}>
               Sign out

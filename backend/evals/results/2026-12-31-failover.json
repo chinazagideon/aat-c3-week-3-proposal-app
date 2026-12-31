@@ -1,0 +1,109 @@
+[
+  {
+    "fault": "hang",
+    "runs": 10,
+    "completed": 10,
+    "by the backup, and marked": 10,
+    "main one was paused, so not asked": 4,
+    "details kept": 10,
+    "client details leaked": 0,
+    "slowest_seconds": 0.75
+  },
+  {
+    "fault": "drop",
+    "runs": 10,
+    "completed": 10,
+    "by the backup, and marked": 10,
+    "main one was paused, so not asked": 4,
+    "details kept": 10,
+    "client details leaked": 0,
+    "slowest_seconds": 0.34
+  },
+  {
+    "fault": "500",
+    "runs": 10,
+    "completed": 10,
+    "by the backup, and marked": 10,
+    "main one was paused, so not asked": 4,
+    "details kept": 10,
+    "client details leaked": 0,
+    "slowest_seconds": 0.15
+  },
+  {
+    "fault": "529",
+    "runs": 10,
+    "completed": 10,
+    "by the backup, and marked": 10,
+    "main one was paused, so not asked": 4,
+    "details kept": 10,
+    "client details leaked": 0,
+    "slowest_seconds": 0.11
+  },
+  {
+    "fault": "429",
+    "runs": 10,
+    "completed": 10,
+    "by the backup, and marked": 10,
+    "main one was paused, so not asked": 4,
+    "details kept": 10,
+    "client details leaked": 0,
+    "slowest_seconds": 0.21
+  },
+  {
+    "fault": "401",
+    "runs": 10,
+    "completed": 10,
+    "by the backup, and marked": 10,
+    "main one was paused, so not asked": 4,
+    "details kept": 10,
+    "client details leaked": 0,
+    "slowest_seconds": 0.22
+  },
+  {
+    "fault": "html",
+    "runs": 10,
+    "completed": 10,
+    "by the backup, and marked": 10,
+    "main one was paused, so not asked": 4,
+    "details kept": 10,
+    "client details leaked": 0,
+    "slowest_seconds": 0.23
+  },
+  {
+    "fault": "cut_off",
+    "runs": 10,
+    "completed": 10,
+    "by the backup, and marked": 10,
+    "main one was paused, so not asked": 4,
+    "details kept": 10,
+    "client details leaked": 0,
+    "slowest_seconds": 0.23
+  },
+  {
+    "fault": "refused",
+    "runs": 10,
+    "completed": 10,
+    "by the backup, and marked": 10,
+    "main one was paused, so not asked": 4,
+    "details kept": 10,
+    "client details leaked": 0,
+    "slowest_seconds": 0.23
+  },
+  {
+    "fault": "both providers down",
+    "runs": 10,
+    "failed clearly": 10,
+    "details kept": 10,
+    "worked on a later try": 10,
+    "started from a template, and marked": 10,
+    "template can't be submitted unfinished": 10,
+    "template asked no provider": 10,
+    "failing again kept the template": 10,
+    "replaced by the AI later": 10
+  },
+  {
+    "after": "everything works again",
+    "used_backup": false,
+    "lost_calls": 42
+  }
+]
