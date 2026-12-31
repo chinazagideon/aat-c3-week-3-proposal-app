@@ -285,7 +285,15 @@ def with_entered(sections: list[dict[str, Any]], intake: Intake) -> list[dict[st
 
 def replace_section(sections: list[dict[str, Any]], key: str, body: str, origin: str) -> list[dict[str, Any]]:
     """Every other section is carried over untouched."""
-    return [s | {"body": body, "origin": origin} if s["key"] == key else s for s in sections]
+
+    def replaced(section: dict[str, Any]) -> dict[str, Any]:
+        new = section | {"body": body, "origin": origin}
+        if origin != "edited":
+            # Only new words clear this. Fixing a typo doesn't show that private remarks were taken out.
+            new.pop("copied", None)
+        return new
+
+    return [replaced(s) if s["key"] == key else s for s in sections]
 
 
 _MARKER = re.compile(r"\[\s*MISSING\b:?\s*([^\]]*)\]?", re.I)
@@ -299,6 +307,8 @@ def gaps(sections: list[dict[str, Any]]) -> list[str]:
 
 # The AI suggested commitments here, so a person must say they have checked them.
 CONFIRMED = ("project_scope", "recommended_approach", "client_needs")
+# These hold the salesperson's own words in a template, which were typed as notes, not for the client.
+CHECKABLE = (*CONFIRMED, "introduction", "deliverables")
 # Left out of the document when blank.
 OPTIONAL = ("success_measures",)
 
@@ -312,12 +322,16 @@ def text_hash(section: dict[str, Any]) -> str:
     return fingerprint(section["body"])
 
 
+def needs_check(section: dict[str, Any]) -> bool:
+    return section["key"] in CONFIRMED or section.get("copied", False)
+
+
 def confirmed(sections: list[dict[str, Any]], checks: dict[str, Any]) -> dict[str, Any]:
     """The checks that still hold: the text is the same as when it was checked."""
     return {
         s["key"]: checks[s["key"]]
         for s in sections
-        if s["key"] in CONFIRMED and checks.get(s["key"], {}).get("hash") == text_hash(s)
+        if needs_check(s) and checks.get(s["key"], {}).get("hash") == text_hash(s)
     }
 
 
@@ -343,7 +357,7 @@ def blockers(sections: list[dict[str, Any]], checks: dict[str, Any], contact: st
             problems.append(f'{title} doesn\'t say what is "not included".')
         elif key == "deliverables" and "done when" not in body.casefold():
             problems.append(f'{title} doesn\'t say when each one is "done when".')
-        elif key in CONFIRMED and key not in held:
+        elif needs_check(section) and key not in held:
             problems.append(f"{title} needs your check.")
         elif key == "next_steps" and contact and contact.casefold() not in body.casefold():
             problems.append(f"{title} doesn't show our contact address, {contact}. Edit it to add that.")
@@ -509,3 +523,43 @@ def assemble(
             missing.append(item.strip())
             known.add(item.strip().casefold())
     return sections, missing
+
+
+TEMPLATE_VERSION = "template-1"
+_BULLET = re.compile(r"^\s*(?:[-*\u2022]|\d+[.)])\s+")
+
+
+def from_template(intake: ReadyIntake, contact: str = "") -> list[dict[str, Any]]:
+    """A draft without AI: what was typed, word for word, and a marker wherever nobody typed anything."""
+    lines = [_BULLET.sub("", line).strip() for line in intake.recommended_services.splitlines()]
+    unfinished = _marker("How the client can tell this is finished")
+    introduction = (
+        f"Thank you for taking the time to speak with us, {intake.client_name}. "
+        f"This proposal sets out how we can help {intake.company_name}.\n\n"
+        f"**What you need**\n\n{intake.client_needs_summary}\n\n"
+        f"**Your goals**\n\n{intake.goals_and_objectives or missing_marker('goals_and_objectives')}"
+    )
+    scope = scope_text(intake.project_scope, [_marker("What this project doesn't cover")])
+    deliverables = _bullets([f"{_sentence(line)} **Done when** {unfinished}" for line in lines if line])
+    bodies: dict[str, tuple[str, str]] = {
+        "introduction": (introduction, "copied"),
+        "project_scope": (scope, "copied")
+        if intake.project_scope
+        else (missing_marker("project_scope"), "missing"),
+        "recommended_approach": (_marker("How we suggest going about it"), "missing"),
+        "deliverables": (deliverables, "copied")
+        if deliverables
+        else (missing_marker("recommended_services"), "missing"),
+        "timeline": ("", "entered"),
+        "pricing": ("", "entered"),
+        "client_needs": (_marker("What we need from the client, and what we are assuming"), "missing"),
+        # Goals aren't measures, and this part may be left out.
+        "success_measures": ("", "template"),
+        "next_steps": (next_steps(intake.salesperson_name, contact), "template"),
+    }
+    sections = [
+        {"key": key, "title": TITLES[key], "body": body, "origin": origin}
+        | ({"copied": True} if origin == "copied" else {})
+        for key, (body, origin) in bodies.items()
+    ]
+    return with_entered(sections, intake)

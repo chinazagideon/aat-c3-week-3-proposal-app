@@ -272,6 +272,8 @@ class ProposalContent(Base):
     model: Mapped[str]
     prompt_version: Mapped[str]
     used_fallback: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # Started without AI. Stays true until the AI writes the whole draft.
+    from_template: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
     # Files whose passages the AI was given: {"items": [{"name", "library"}], "limited"}. "limited" means
     # some were picked by shared words because search by meaning wasn't available.
     sources: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"), default=dict)

@@ -49,7 +49,8 @@ One person can have several roles.
 | What you see | What to do |
 | --- | --- |
 | A message with a reference number | Search the server logs for that number |
-| "Generation failed" | Press generate again. Nothing typed is lost |
+| "Generation failed" | Press generate again. Nothing typed is lost, and an earlier draft stays usable |
+| No AI can write the draft | Press "Start from a template", then fill the marked gaps by hand. The AI can replace it later |
 | "Delivery uncertain" | Check with the client or in Resend, then tell the app what happened |
 | Someone leaves, or an account may be misused | An Admin suspends it at once. A Manager then moves the open proposals, and the account can be turned off |
 | AI is off | See Admin, AI settings, for spending and each provider's state |

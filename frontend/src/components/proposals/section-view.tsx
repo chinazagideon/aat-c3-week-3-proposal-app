@@ -51,9 +51,9 @@ export function SectionView({ proposal, section, editable }: SectionViewProps) {
   const check = proposal.checks[section.key];
   // Drafts from before this part existed must be written again, so a tick there would be lost.
   const oldLayout = !proposal.content?.sections.some(({ key }) => key === "client_needs");
-  const checkable = NEEDS_CHECK.includes(section.key) && !oldLayout;
+  const checkable = (NEEDS_CHECK.includes(section.key) || section.copied) && !oldLayout;
   const shortest = work?.kind === "rewrite" ? 3 : optional ? 0 : 1;
-  const attention = section.origin === "missing" || section.origin === "ai_proposed";
+  const attention = ["missing", "ai_proposed", "copied"].includes(section.origin);
   return (
     <section aria-label={section.title} className="space-y-3 py-6">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
@@ -113,6 +113,12 @@ export function SectionView({ proposal, section, editable }: SectionViewProps) {
       )}
 
       {action.error && !work && <FailureNotice title="That didn't work" error={action.error} />}
+      {section.copied && editable && !work && (
+        <p className="text-sm text-warn">
+          This came from your form, and the client will read it. Take out anything private, such as remarks about them or
+          their budget.
+        </p>
+      )}
       {checkable && editable && !work && section.origin !== "missing" && (
         <label className="flex items-start gap-2 text-sm">
           <input

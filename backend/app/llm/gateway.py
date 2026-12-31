@@ -196,6 +196,18 @@ def _routes(db: Session, task: str) -> list[Route]:
     return routes
 
 
+def unavailable(db: Session, task: str) -> str | None:
+    """Why asking now is pointless, as far as we already know. None means it is worth trying."""
+    try:
+        check_budget(db)
+        routes = [route for route in _routes(db, task) if configured(route.provider)]
+    except AppError as error:
+        return error.code
+    if not routes:
+        return "LLM_NOT_CONFIGURED"
+    return "PAUSED" if all(health.paused(db, route.provider) for route in routes) else None
+
+
 def run(db: Session, request: Request[T], masker: Masker, proposal_id: uuid.UUID) -> Result[T]:
     """Ask the chosen model. If its provider can't answer, ask the backup.
 

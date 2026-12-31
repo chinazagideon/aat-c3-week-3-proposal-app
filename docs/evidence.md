@@ -1,8 +1,8 @@
 # Testing evidence
 
-Checked on 2026-12-29 and 2026-12-30, on one computer. Nothing is deployed yet, and all client data is made up.
+Checked from 2026-12-29 to 2026-12-31, on one computer. Nothing is deployed yet, and all client data is made up.
 
-- **Automated tests:** 418 backend tests pass. They use a real Postgres database, with stand-ins for the AI and email providers. They also run on every push, but nothing has been pushed yet.
+- **Automated tests:** 450 backend tests pass. They use a real Postgres database, with stand-ins for the AI and email providers. They also run on every push, but nothing has been pushed yet.
 - **Real Claude:** results are saved in `backend/evals/results/`. Names below refer to that folder.
 - **Not tried for real yet:** OpenAI, Voyage and Resend, because their keys aren't set.
 
@@ -27,6 +27,8 @@ Checked on 2026-12-29 and 2026-12-30, on one computer. Nothing is deployed yet, 
 | Email provider is down, or never answers | Retried as the same email. If still unknown, a person is asked to check | `test_unanswered_send_is_retried_with_the_same_email`, `test_giving_up` |
 | Logging fails after the email went out | The proposal ends as sent, and the retry carries the same key so Resend can drop the duplicate | `test_log_failure_after_the_email_went_out_never_sends_a_second_one` |
 | The AI is down | The backup model writes the draft, or it fails with a clear message and keeps everything typed | `test_the_backup_takes_over`, `test_both_down_reports_the_first_problem_and_keeps_the_details` |
+| Every AI is down | The salesperson can start from a template. Gaps are marked, and it can't be submitted until they are filled and the copied text is checked | `tests/test_template_draft.py` |
+| Generating again fails | The earlier draft stays, and can be edited and submitted | `test_failing_to_generate_again_keeps_the_earlier_draft_usable` |
 
 ## Draft quality
 
@@ -55,6 +57,8 @@ We ran the real app and both providers' own libraries against fake provider serv
 | Main provider back | 1 | Used again without anyone stepping in |
 
 On 2026-12-30 we repeated this with the nine-section draft, 5 times for each fault, with the same result: 45 of 45 finished by the backup, and 5 of 5 recovered after both failed.
+
+On 2026-12-31 we ran it 10 times for each fault, and added templates (`2026-12-31-failover.json`). The backup finished 90 of 90. With both providers failing, 10 of 10 started from a template without calling a provider, were refused when submitted unfinished, survived another failed try, and were later replaced by an AI draft.
 
 These runs prove the switching, not OpenAI's writing. That needs a key.
 

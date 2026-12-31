@@ -12,12 +12,12 @@ from app.models import AuditEntry, Proposal, Status
 S = Status
 
 ALLOWED: dict[Status, frozenset[Status]] = {
-    S.DRAFT: frozenset({S.EXTRACTING, S.GENERATING}),
+    S.DRAFT: frozenset({S.EXTRACTING, S.GENERATING, S.IN_REVIEW}),
     S.EXTRACTING: frozenset({S.AWAITING_VERIFICATION, S.DRAFT}),
-    S.AWAITING_VERIFICATION: frozenset({S.GENERATING, S.EXTRACTING}),
+    S.AWAITING_VERIFICATION: frozenset({S.GENERATING, S.EXTRACTING, S.IN_REVIEW}),
     # Also used while a draft is replaced or one section rewritten; if that fails the draft is still good.
     S.GENERATING: frozenset({S.IN_REVIEW, S.GENERATION_FAILED}),
-    S.GENERATION_FAILED: frozenset({S.GENERATING}),
+    S.GENERATION_FAILED: frozenset({S.GENERATING, S.IN_REVIEW}),
     S.IN_REVIEW: frozenset({S.GENERATING, S.PENDING_APPROVAL}),
     S.PENDING_APPROVAL: frozenset({S.IN_REVIEW, S.APPROVED}),
     S.APPROVED: frozenset({S.IN_REVIEW, S.DELIVERING}),
@@ -33,6 +33,8 @@ REOPENED_BY_EDITING = frozenset({S.APPROVED, S.DELIVERY_FAILED})
 DETAILS_EDITABLE = (
     frozenset({S.DRAFT, S.AWAITING_VERIFICATION, S.GENERATION_FAILED, S.IN_REVIEW}) | REOPENED_BY_EDITING
 )
+# A template goes from here straight to review, because no AI is involved.
+TEMPLATE_FROM = frozenset({S.DRAFT, S.AWAITING_VERIFICATION, S.GENERATION_FAILED})
 SECTIONS_EDITABLE = frozenset({S.IN_REVIEW}) | REOPENED_BY_EDITING
 
 

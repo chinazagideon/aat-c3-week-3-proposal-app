@@ -6,11 +6,19 @@ export function Credits({ content }: { content: NonNullable<Proposal["content"]>
   const library = content.sources.filter((source) => source.library).map((source) => source.name);
   return (
     <div className="space-y-1 break-words text-sm text-muted">
-      <p>
-        {content.provider === "simulated"
-          ? "Simulated text, not written by an AI model."
-          : `AI parts written with ${content.model}.`}
-      </p>
+      {content.from_template && (
+        <p className="text-warn">
+          This started from a template, because the AI couldn&apos;t write it. The template used none of the supporting
+          files. Read it closely.
+        </p>
+      )}
+      {content.provider !== "template" && (
+        <p>
+          {content.provider === "simulated"
+            ? "Simulated text, not written by an AI model."
+            : `AI parts written with ${content.model}.`}
+        </p>
+      )}
       {content.used_fallback && (
         <p className="text-warn">
           Our backup AI model wrote some of this, because the usual one wasn&apos;t available. Read it closely.

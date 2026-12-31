@@ -60,7 +60,7 @@ export type Status =
   | "DELIVERY_UNCERTAIN"
   | "SENT";
 
-export type Origin = "ai" | "ai_proposed" | "entered" | "template" | "missing" | "edited";
+export type Origin = "ai" | "ai_proposed" | "entered" | "copied" | "template" | "missing" | "edited";
 
 /** With "Price" or "Amount" as its last heading, the last column holds money. */
 export interface Table {
@@ -75,6 +75,8 @@ export interface Section {
   title: string;
   body: string;
   origin: Origin;
+  /** Holds words copied from the form, so a person must check that the client may read them. */
+  copied: boolean;
   tables: Table[];
 }
 
@@ -97,6 +99,7 @@ export type Action =
   | "extract"
   | "edit_files"
   | "generate"
+  | "start_from_template"
   | "edit_sections"
   | "submit"
   | "withdraw"
@@ -219,6 +222,8 @@ export interface Proposal {
     provider: string;
     model: string;
     used_fallback: boolean;
+    /** Started without AI, because none could write it. */
+    from_template: boolean;
     created_at: string;
     may_be_outdated: boolean;
     sources: { name: string; library: boolean }[];
@@ -471,6 +476,8 @@ export const api = {
     request<Proposal>("PUT", `/proposals/${id}/intake`, { version, intake }),
   generate: (id: string, version: number) =>
     request<Proposal>("POST", `/proposals/${id}/generate`, { version }),
+  startFromTemplate: (id: string, version: number) =>
+    request<Proposal>("POST", `/proposals/${id}/template`, { version }),
   editSection: (id: string, version: number, key: string, body: string) =>
     request<Proposal>("PUT", `/proposals/${id}/sections/${key}`, { version, body }),
   rewriteSection: (id: string, version: number, key: string, instructions: string) =>

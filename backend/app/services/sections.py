@@ -43,9 +43,11 @@ def check(
     db: Session, user: User, proposal_id: uuid.UUID, version: int, key: str, checked: bool
 ) -> ProposalOut:
     """The salesperson vouches for this exact text. Any change to it undoes that by itself."""
-    proposal, latest = _open(db, user, proposal_id, version, key, content.CONFIRMED)
+    proposal, latest = _open(db, user, proposal_id, version, key, content.CHECKABLE)
     sections = latest.sections["items"]
     section = _section(sections, key, proposal)
+    if not content.needs_check(section):
+        raise wrong_state(proposal, "This section doesn't need checking.")
     held = content.confirmed(sections, proposal.checks)
     if (key in held) == checked:
         return present(db, user, proposal)

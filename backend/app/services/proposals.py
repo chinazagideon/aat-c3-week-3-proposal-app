@@ -98,6 +98,7 @@ def add_content(
         model=previous.model,
         prompt_version=previous.prompt_version,
         used_fallback=previous.used_fallback,
+        from_template=previous.from_template,
         sources=previous.sources,
     )
     db.add(new)
@@ -120,18 +121,22 @@ def ready_intake(proposal: Proposal) -> ReadyIntake:
     )
 
 
+def check_conflicts(proposal: Proposal) -> None:
+    if proposal.extraction and proposal.extraction["conflicts"]:
+        raise AppError(
+            "CONFLICTS_OPEN",
+            "The call notes and the form disagree. Choose which is right for each one, then generate.",
+            status=409,
+            stage="extraction",
+            proposal_id=str(proposal.id),
+        )
+
+
 def request_generation(db: Session, user: User, proposal_id: uuid.UUID, version: int) -> ProposalOut:
     proposal = lock_own(db, user, proposal_id, version)
     if Status.GENERATING in lifecycle.ALLOWED[Status(proposal.status)]:
         ready_intake(proposal)
-        if proposal.extraction and proposal.extraction["conflicts"]:
-            raise AppError(
-                "CONFLICTS_OPEN",
-                "The call notes and the form disagree. Choose which is right for each one, then generate.",
-                status=409,
-                stage="extraction",
-                proposal_id=str(proposal.id),
-            )
+        check_conflicts(proposal)
         files.check_all_read(db, proposal.id)
         gateway.check_budget(db)
     lifecycle.transition(db, proposal, Status.GENERATING, "generation.requested", actor_id=user.id)

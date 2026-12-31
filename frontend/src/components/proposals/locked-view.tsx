@@ -37,7 +37,7 @@ export function LockedView({ id, submission, checks = {}, content, replaced }: L
     ...section,
     verbatim: section.origin === "entered",
     note: (
-      <span className={`text-sm ${section.origin === "ai_proposed" && !checks[section.key] ? "text-warn" : "text-muted"}`}>
+      <span className={`text-sm ${["ai_proposed", "copied"].includes(section.origin) && !checks[section.key] ? "text-warn" : "text-muted"}`}>
         {ORIGIN[section.origin]}
         {checks[section.key] && `. Checked by ${checks[section.key].name}`}
       </span>

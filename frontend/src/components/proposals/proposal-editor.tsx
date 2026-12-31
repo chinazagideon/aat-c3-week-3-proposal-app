@@ -99,6 +99,11 @@ export function ProposalEditor({ id }: { id?: string }) {
     showErrors();
   }
 
+  function startFromTemplate() {
+    if (draft.startFromTemplate()) setChosenView(null);
+    else showErrors();
+  }
+
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -173,6 +178,23 @@ export function ProposalEditor({ id }: { id?: string }) {
             )
           }
         />
+      )}
+
+      {proposal?.actions.includes("start_from_template") && (
+        <Notice
+          tone="info"
+          title={generationFailed ? "You can also start without AI" : "The AI can't write drafts right now"}
+          action={
+            <Button variant="secondary" onClick={startFromTemplate} disabled={draft.busy}>
+              Start from a template
+            </Button>
+          }
+        >
+          <p>
+            A template sets out what you typed and marks what&apos;s missing. You write the rest, and it can&apos;t be
+            submitted until nothing is missing. It doesn&apos;t use your supporting files.
+          </p>
+        </Notice>
       )}
 
       {proposal?.status === "IN_REVIEW" && proposal.failure && !keptDraft && (

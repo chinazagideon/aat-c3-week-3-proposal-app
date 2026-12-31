@@ -330,6 +330,7 @@ def revise(db: Session, user: User, proposal_id: uuid.UUID, version: int) -> Pro
             model=latest.model,
             prompt_version=latest.prompt_version,
             used_fallback=latest.used_fallback,
+            from_template=latest.from_template,
             sources=latest.sources,
         )
     )

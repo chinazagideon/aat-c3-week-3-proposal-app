@@ -81,6 +81,19 @@ Recovery states: `GENERATION_FAILED`, `DELIVERY_FAILED`, `DELIVERY_UNCERTAIN`
 - After three failures in a row, the main provider is skipped for two minutes and then tried again. It is never skipped when there is no backup.
 - Without an OpenAI key there is no backup, and the Admin page says so.
 - Each draft records its provider, model and prompt version. Reviewers see when the fallback wrote it.
+- **Generating again (changed 2026-12-31):** if it fails for any reason, the earlier draft comes back to `IN_REVIEW`, still editable. `GENERATION_FAILED` is only for proposals with no draft.
+
+### When no AI can write the draft (added 2026-12-31)
+
+The salesperson can start a first draft from a template that needs no AI.
+
+- **Only when stuck.** It is offered after a provider error, or after an answer fails our checks twice. It is offered straight away when the spending cap is reached, no model or key is set, or every usable provider is paused. The server enforces this.
+- **Not after a crash,** which may be our own bug. A template would hide it.
+- **Always a choice,** because many outages are short and an AI draft is better. It never replaces a draft that exists.
+- **No guessing.** What was typed is copied word for word, one deliverable for each line. Everything nobody typed gets a `[MISSING]` marker, which blocks submitting. Success measures are left out, because goals aren't measures.
+- **Private remarks.** The form's text was written as notes, so the introduction and deliverables also need an "I've checked this" tick. Editing by hand doesn't lift that; an AI rewrite of the section does.
+- **Labelled** for the salesperson and approver, and logged with the reason. The label stays on later versions and revisions until the AI writes the whole draft. The client doesn't see it.
+- **Not covered:** reading call notes and rewriting one section, because both can already be done by hand. Supporting files aren't used.
 
 ### Supporting material
 
@@ -195,7 +208,7 @@ The first drafts read well but left out what a client needs to say yes, and what
 
 **Checking the AI's suggestions**
 
-- The salesperson ticks "I've checked this" on the scope, the approach, and what we need from the client. All three are needed before submitting. Changing the text clears the tick, and the approver sees who checked.
+- The salesperson ticks "I've checked this" on the scope, the approach, and what we need from the client. All three are needed before submitting. Drafts started from a template need two more (section 5). Changing the text clears the tick, and the approver sees who checked.
 
 **After sending**
 

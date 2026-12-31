@@ -273,6 +273,8 @@ class SectionOut(BaseModel):
     title: str
     body: str
     origin: str
+    # Holds words copied from the form, so a person must check that the client may read them.
+    copied: bool = False
     tables: list[Table] = []
 
 
@@ -294,6 +296,8 @@ class ContentOut(BaseModel):
     provider: str
     model: str
     used_fallback: bool
+    # Started without AI, because none could write it.
+    from_template: bool
     created_at: datetime
     may_be_outdated: bool
     sources: list[SourceOut]

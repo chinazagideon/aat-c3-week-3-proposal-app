@@ -36,6 +36,7 @@ from app.services import (
     overview,
     proposals,
     sections,
+    template_draft,
     tracking,
 )
 
@@ -94,6 +95,11 @@ def resolve_conflict(
 @router.post("/{proposal_id}/generate", status_code=202)
 def generate(proposal_id: UUID, body: VersionIn, user: CurrentUser, db: Db) -> ProposalOut:
     return proposals.request_generation(db, user, proposal_id, body.version)
+
+
+@router.post("/{proposal_id}/template")
+def start_from_template(proposal_id: UUID, body: VersionIn, user: CurrentUser, db: Db) -> ProposalOut:
+    return template_draft.start(db, user, proposal_id, body.version)
 
 
 @router.put("/{proposal_id}/sections/{key}")

@@ -88,6 +88,14 @@ export function useProposalDraft(initialId: string | undefined, salesperson: str
       const saved = await saveIfNeeded();
       return accept(await api.generate(saved.id, saved.version));
     },
+    // Being refused can change what is on offer, such as a template once the spending limit is reached.
+    onError: () => queryClient.invalidateQueries({ queryKey: keys.proposal(id ?? "new") }),
+  });
+  const template = useMutation({
+    mutationFn: async () => {
+      const saved = await saveIfNeeded();
+      return accept(await api.startFromTemplate(saved.id, saved.version));
+    },
   });
 
   const extract = useMutation({
@@ -107,7 +115,7 @@ export function useProposalDraft(initialId: string | undefined, salesperson: str
 
   useUnsavedWarning(dirty);
 
-  const all = [generate, save, extract, settle];
+  const all = [generate, template, save, extract, settle];
   const error = all.find((mutation) => mutation.error)?.error ?? null;
 
   /** Clears old messages, and marks what is blank. False means nothing should be sent. */
@@ -166,6 +174,12 @@ export function useProposalDraft(initialId: string | undefined, salesperson: str
     generate(): boolean {
       if (!ready(REQUIRED, "Fill this in before generating.")) return false;
       generate.mutate();
+      return true;
+    },
+    /** The same, but without AI. */
+    startFromTemplate(): boolean {
+      if (!ready(REQUIRED, "Fill this in before starting a draft.")) return false;
+      template.mutate();
       return true;
     },
   };

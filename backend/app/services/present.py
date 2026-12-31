@@ -24,6 +24,7 @@ from app.schemas import (
 from app.services import files
 from app.services.access import decided_version, latest_content, latest_submission, owns, reads_all
 from app.services.involvement import had_a_part, without_approver
+from app.services.template_rule import template_reason
 
 
 def link_active(delivery: Delivery) -> bool:
@@ -52,6 +53,7 @@ def actions(db: Session, user: User, proposal: Proposal) -> list[str]:
         "extract": Status.EXTRACTING in lifecycle.ALLOWED[status],
         "edit_files": status in files.EDITABLE,
         "generate": Status.GENERATING in lifecycle.ALLOWED[status],
+        "start_from_template": template_reason(db, proposal) is not None,
         "edit_sections": status in lifecycle.SECTIONS_EDITABLE,
         "submit": status == Status.IN_REVIEW,
         "withdraw": status == Status.PENDING_APPROVAL or status in lifecycle.REOPENED_BY_EDITING,
@@ -150,6 +152,7 @@ def present(db: Session, user: User, proposal: Proposal) -> ProposalOut | Propos
             provider=latest.provider,
             model=latest.model,
             used_fallback=latest.used_fallback,
+            from_template=latest.from_template,
             created_at=latest.created_at,
             sources=latest.sources.get("items", []),
             search_limited=latest.sources.get("limited", False),

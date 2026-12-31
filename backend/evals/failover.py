@@ -197,6 +197,26 @@ def main() -> None:
         main_one.fault = backup.fault = None
         forget_health()
         both["worked on a later try"] += draft(client, failed)["status"] == "IN_REVIEW"
+
+        # Or without waiting: start from a template while both are still down, then let the AI replace it.
+        main_one.fault = backup.fault = "500"
+        failed = draft(client)
+        asked = len(main_one.received) + len(backup.received)
+        url = f"/api/proposals/{failed['id']}"
+        started = client.post(f"{url}/template", json={"version": failed["version"]}).json()
+        made = started.get("content") or {}
+        both["started from a template, and marked"] += (
+            started.get("status") == "IN_REVIEW" and made["from_template"]
+        )
+        both["template can't be submitted unfinished"] += (
+            client.post(f"{url}/submit", json={"version": started["version"]}).status_code == 422
+        )
+        both["template asked no provider"] += len(main_one.received) + len(backup.received) == asked
+        both["failing again kept the template"] += draft(client, started)["content"] == made
+        main_one.fault = backup.fault = None
+        forget_health()
+        replaced = draft(client, client.get(url).json())
+        both["replaced by the AI later"] += not replaced["content"]["from_template"]
     results.append({"fault": "both providers down", "runs": args.runs, **both})
 
     # It must also go back to the main one by itself.
