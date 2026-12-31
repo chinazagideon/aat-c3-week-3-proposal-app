@@ -70,7 +70,7 @@ class Settings(BaseSettings):
     email_from: str = "Koya Talent <proposals@example.invalid>"
     # Where clients write to us: replies, and the address in the proposal. Never someone's account email.
     email_contact: EmailStr | None = None
-    # Comma-separated. Nobody else can be emailed, whatever a proposal says.
+    # Comma-separated. If set, nobody else can be emailed. Empty means any real address.
     email_allowlist: str = ""
     email_timeout_seconds: float = 20
     # Resend forgets idempotency keys after 24 hours, so stop retrying before then.

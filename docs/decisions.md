@@ -126,7 +126,7 @@ Client identifiers are replaced with placeholders before any text leaves for Ant
 ## 6. Delivery
 
 - Email goes through **Resend's API, not SMTP**. The API documents email IDs and duplicate handling; the SMTP docs leave both unclear.
-- Sent from a verified subdomain of the owner's domain. A server-side allowlist limits recipients.
+- Sent from a verified subdomain of the owner's domain. A server-side allowlist can limit recipients. It is optional, and empty means any real address. Made-up domains such as `.example` are refused unless listed.
 - Retries reuse one idempotency key and are safe for 24 hours. Sends still unresolved after that become `DELIVERY_UNCERTAIN` and need a person to check them.
 - `SENT` means Resend accepted the email. Delivered and bounced are tracked separately through signed webhooks. A bounce alerts the salesperson.
 - The client gets an unguessable link to the exact approved text. It expires after 30 days and can be revoked.

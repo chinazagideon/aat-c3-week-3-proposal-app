@@ -119,23 +119,28 @@ def _read(response: httpx2.Response) -> Reply:
     return Reply(Outcome.REFUSED, code=code)
 
 
+# Set aside for examples and tests, so mail to them only bounces and harms our name as a sender.
+MADE_UP = re.compile(r"[@.](example|test|invalid|localhost|example\.(com|net|org))$")
+
+
 def allowed(address: str) -> bool:
     settings = get_settings()
     if settings.email_mode != "resend":
         return True
+    address = address.strip().casefold()
     listed = {a.strip().casefold() for a in settings.email_allowlist.split(",") if a.strip()}
-    return address.casefold() in listed
+    return address in listed if listed else not MADE_UP.search(address)
 
 
 def check_recipient(address: str, proposal_id: str) -> None:
     if not allowed(address):
         raise AppError(
             "RECIPIENT_NOT_ALLOWED",
-            "This demo can only email approved addresses, and the client's isn't one of them.",
+            "We can't email the client's address. It's made up, or isn't on the approved list.",
             status=422,
             stage="delivery",
             proposal_id=proposal_id,
-            fields=[{"field": "client_email", "message": "This address isn't on the approved list."}],
+            fields=[{"field": "client_email", "message": "We can't send email to this address."}],
         )
 
 
