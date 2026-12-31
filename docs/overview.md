@@ -53,6 +53,7 @@ One person can have several roles.
 | No AI can write the draft | Press "Start from a template", then fill the marked gaps by hand. The AI can replace it later |
 | "Delivery uncertain" | Check with the client or in Resend, then tell the app what happened |
 | Someone leaves, or an account may be misused | An Admin suspends it at once. A Manager then moves the open proposals, and the account can be turned off |
+| Someone forgot their password | "Forgot your password?" on the sign-in page emails a link. If email is down, someone with server access makes one. See the README |
 | AI is off | See Admin, AI settings, for spending and each provider's state |
 
 ## Not included

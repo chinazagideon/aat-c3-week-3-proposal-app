@@ -47,7 +47,7 @@ def test_only_admins_get_in(sign_in, users, who):
         client.get("/api/admin/people"),
         client.post("/api/admin/people", json=new),
         client.put(person, json={"name": "x", "roles": ["ADMIN"], "state": "ACTIVE"}),
-        client.post(f"{person}/password"),
+        client.post(f"{person}/password-link"),
     ]
     assert {r.status_code for r in calls} == {403 if who else 401}
 
@@ -117,19 +117,9 @@ def add(admin, **details):
     return admin.post("/api/admin/people", json=body)
 
 
-def login(email, password):
-    client = TestClient(app, headers={"X-Requested-With": "test"})
-    return client, client.post("/api/auth/login", json={"email": email, "password": password})
-
-
-def test_a_new_person_can_sign_in_with_the_password_shown_once(admin, db):
-    made = add(admin).json()
-    assert made["person"]["email"] == "new@test.example" and len(made["password"]) >= 20
-    assert login("new@test.example", made["password"])[1].status_code == 200
+def test_nobody_gets_two_accounts(admin):
+    assert add(admin).json()["person"]["email"] == "new@test.example"
     assert add(admin).json()["error"]["code"] == "EMAIL_TAKEN"
-    assert "password" not in admin.get("/api/admin/people").text
-    stored = " ".join(str(e.details) for e in db.scalars(select(AuditEntry)))
-    assert made["password"] not in stored and "new@test.example" not in stored
 
 
 def test_bad_accounts_are_refused(admin):
@@ -148,19 +138,11 @@ def test_turning_off_an_account_signs_the_person_out_at_once(admin, sign_in, use
     assert sales.get("/api/proposals").status_code == 401
 
 
-def test_a_new_password_replaces_the_old_one_and_its_sessions(admin, sign_in, users):
-    sales = sign_in("sales")
-    new = admin.post(f"/api/admin/people/{users['sales'].id}/password").json()["password"]
-    assert sales.get("/api/auth/me").status_code == 401
-    assert login("sales@test.example", "correct horse battery")[1].status_code == 401
-    assert login("sales@test.example", new)[1].status_code == 200
-
-
 def test_admins_cannot_lock_themselves_out(admin, users):
     url = f"/api/admin/people/{users['admin'].id}"
     r = admin.put(url, json={"name": "admin", "roles": ["SALESPERSON"], "state": "ACTIVE"})
     assert r.json()["error"]["code"] == "OWN_ACCOUNT"
-    assert admin.post(f"{url}/password").json()["error"]["code"] == "OWN_ACCOUNT"
+    assert admin.post(f"{url}/password-link").json()["error"]["code"] == "OWN_ACCOUNT"
 
 
 def test_nobody_stops_being_a_salesperson_while_the_person_has_proposals(admin, sign_in, users):

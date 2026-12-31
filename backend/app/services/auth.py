@@ -13,7 +13,7 @@ from app.lifecycle import record
 from app.models import LoginFailure, User, UserSession
 
 _hasher = PasswordHasher()
-# Verified when the account doesn't exist, so timing doesn't reveal which emails are real.
+# Verified when there is no account, or no password yet, so timing doesn't reveal which emails are real.
 _DUMMY_HASH = _hasher.hash(secrets.token_urlsafe(16))
 
 
@@ -55,7 +55,7 @@ def _check_rate_limit(db: Session, email: str, ip: str) -> None:
 def login(db: Session, email: str, password: str, ip: str) -> tuple[User, str]:
     _check_rate_limit(db, email, ip)
     user = db.scalar(select(User).where(User.email == email))
-    ok = _password_ok(user.password_hash if user else _DUMMY_HASH, password)
+    ok = _password_ok((user and user.password_hash) or _DUMMY_HASH, password)
     if not user or not ok or not user.is_active:
         db.add(LoginFailure(email=email, ip=ip))
         record(db, "auth.login_failed", actor_id=user.id if user else None)

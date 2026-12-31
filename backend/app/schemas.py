@@ -136,6 +136,25 @@ class LoginIn(BaseModel):
     password: Annotated[str, StringConstraints(max_length=256)]
 
 
+class ForgotIn(BaseModel):
+    email: Email
+
+
+class LinkIn(BaseModel):
+    token: Annotated[str, StringConstraints(max_length=200)]
+
+
+class LinkOut(BaseModel):
+    """Whose password the link sets."""
+
+    model_config = ConfigDict(from_attributes=True)
+    email: str
+
+
+class ChooseIn(LinkIn):
+    password: Annotated[str, StringConstraints(min_length=12, max_length=256)]
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
@@ -551,6 +570,7 @@ class PersonRequest(BaseModel):
 
 class PersonOut(UserOut):
     state: AccountState
+    has_password: bool
     created_at: datetime
     requests: list[PersonRequest] = []
 
@@ -601,8 +621,7 @@ class PersonUpdate(BaseModel):
     state: AccountState
 
 
-class NewPassword(BaseModel):
-    """The only time this password can be seen."""
-
+class AddedOut(BaseModel):
     person: PersonOut
-    password: str
+    # Why no link was emailed. The account exists all the same.
+    not_sent: Literal["email_off", "address_refused"] | None

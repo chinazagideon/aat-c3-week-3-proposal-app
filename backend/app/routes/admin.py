@@ -3,7 +3,7 @@ from uuid import UUID
 from fastapi import APIRouter
 
 from app.routes.deps import Admin, Db
-from app.schemas import AiSettingsOut, ModelChoice, NewPassword, PersonIn, PersonOut, PersonUpdate
+from app.schemas import AddedOut, AiSettingsOut, ModelChoice, PersonIn, PersonOut, PersonUpdate
 from app.services import ai_settings, people
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -25,7 +25,7 @@ def list_people(_: Admin, db: Db) -> list[PersonOut]:
 
 
 @router.post("/people", status_code=201)
-def add_person(body: PersonIn, admin: Admin, db: Db) -> NewPassword:
+def add_person(body: PersonIn, admin: Admin, db: Db) -> AddedOut:
     return people.add(db, admin, body)
 
 
@@ -34,6 +34,6 @@ def update_person(person_id: UUID, body: PersonUpdate, admin: Admin, db: Db) -> 
     return people.update(db, admin, person_id, body)
 
 
-@router.post("/people/{person_id}/password")
-def reset_password(person_id: UUID, admin: Admin, db: Db) -> NewPassword:
-    return people.reset_password(db, admin, person_id)
+@router.post("/people/{person_id}/password-link", status_code=204)
+def send_password_link(person_id: UUID, admin: Admin, db: Db) -> None:
+    people.send_link(db, admin, person_id)

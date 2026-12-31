@@ -9,13 +9,16 @@ import { useConfirm } from "@/components/ui/confirm";
 import { Field } from "@/components/ui/field";
 import { FailureNotice, Notice } from "@/components/ui/notice";
 import { useToast } from "@/components/ui/toast";
-import { api, ApiError, keys, type AccountState, type NewPassword, type Person, type Role } from "@/lib/api";
+import { api, ApiError, keys, type AccountState, type Person, type Role } from "@/lib/api";
 import { formatTime, ROLE, roleNames } from "@/lib/labels";
 
 const ROLES = Object.keys(ROLE) as Role[];
 /** Getting one of these back takes a manager. */
 const CONFIRMED_ROLES: Role[] = ["APPROVER", "MANAGER"];
-const PASSWORD_READY = "The password is at the top of this page";
+const NOT_SENT = {
+  email_off: "Email isn't set up yet.",
+  address_refused: "We can't email this address. It's made up, or not on the approved list.",
+};
 
 export function People() {
   return (
@@ -28,7 +31,6 @@ export function People() {
 
 function Accounts() {
   const people = useQuery({ queryKey: keys.people, queryFn: api.people, refetchOnMount: "always" });
-  const [shown, setShown] = useState<NewPassword | null>(null);
   if (people.error) {
     return (
       <FailureNotice
@@ -41,41 +43,24 @@ function Accounts() {
   if (!people.data) return <p className="text-muted">Loading…</p>;
   return (
     <div className="space-y-8">
-      {shown && (
-        <Notice
-          tone="info"
-          title={`Password for ${shown.person.name}`}
-          action={
-            <Button variant="secondary" onClick={() => setShown(null)}>
-              Done
-            </Button>
-          }
-        >
-          <p>
-            <code className="select-all break-all text-base">{shown.password}</code>
-          </p>
-          <p>Pass it on privately. You can&apos;t see it again, but you can make a new one.</p>
-        </Notice>
-      )}
       <ul className="divide-y divide-line rounded-md border border-line bg-surface">
         {people.data.map((person) => (
-          <PersonRow key={person.id} person={person} onPassword={setShown} />
+          <PersonRow key={person.id} person={person} />
         ))}
       </ul>
-      <AddPerson onAdded={setShown} />
+      <AddPerson />
     </div>
   );
 }
 
-function PersonRow({ person, onPassword }: { person: Person; onPassword: (made: NewPassword) => void }) {
+function PersonRow({ person }: { person: Person }) {
   const queryClient = useQueryClient();
   const confirm = useConfirm();
   const toast = useToast();
   const own = useUser().id === person.id;
   const refresh = () => queryClient.invalidateQueries({ queryKey: keys.people });
   const update = useMutation({ mutationFn: api.updatePerson, onSettled: refresh });
-  const reset = useMutation({ mutationFn: () => api.resetPassword(person.id), onSuccess: onPassword });
-  const busy = update.isPending || reset.isPending;
+  const busy = update.isPending;
   const waiting = person.requests.filter((request) => request.state === "PENDING");
   const declined = person.requests.filter((request) => request.state === "DECLINED");
   // A role that waits for a manager counts as ticked, so other changes don't take the request back.
@@ -111,16 +96,20 @@ function PersonRow({ person, onPassword }: { person: Person; onPassword: (made: 
       run: () => update.mutateAsync(setState("OFF")),
     });
   }
-  function newPassword() {
+  function sendLink() {
     void confirm({
-      title: `Make a new password for ${person.name}?`,
-      body: <p>The old one stops working now.</p>,
-      confirmLabel: "Make new password",
-      workingLabel: "Making it…",
-      tone: "danger",
-      failureTitle: "The password wasn't changed",
-      success: PASSWORD_READY,
-      run: () => reset.mutateAsync(),
+      title: `Email ${person.name} a password link?`,
+      body: (
+        <p className="wrap-anywhere">
+          It goes to {person.email}, works once and lasts an hour.
+          {person.has_password && " Their current password keeps working until they choose a new one."}
+        </p>
+      ),
+      confirmLabel: "Send link",
+      workingLabel: "Sending…",
+      failureTitle: "No link was sent",
+      success: `A link is on its way to ${person.name}`,
+      run: () => api.sendPasswordLink(person.id),
     });
   }
   function changeRoles(roles: Role[]) {
@@ -150,6 +139,9 @@ function PersonRow({ person, onPassword }: { person: Person; onPassword: (made: 
             {own && <span className="font-normal text-muted"> (you)</span>}
             {person.state === "SUSPENDED" && <span className="font-normal text-warn"> (suspended)</span>}
             {person.state === "OFF" && <span className="font-normal text-muted"> (turned off)</span>}
+            {person.state === "ACTIVE" && !person.has_password && (
+              <span className="font-normal text-muted"> (no password yet)</span>
+            )}
           </p>
           <p className="break-all text-sm text-muted">{person.email}</p>
         </div>
@@ -164,9 +156,11 @@ function PersonRow({ person, onPassword }: { person: Person; onPassword: (made: 
               disabled={busy}
               onChange={changeRoles}
             />
-            <Button variant="quiet" disabled={busy} onClick={newPassword}>
-              New password
-            </Button>
+            {person.state === "ACTIVE" && (
+              <Button variant="quiet" disabled={busy} onClick={sendLink}>
+                Send password link
+              </Button>
+            )}
             {person.state === "ACTIVE" ? (
               <Button variant="quiet" disabled={busy} onClick={suspend}>
                 Suspend
@@ -195,7 +189,6 @@ function PersonRow({ person, onPassword }: { person: Person; onPassword: (made: 
         </p>
       ))}
       {update.error && <FailureNotice title="This wasn't changed" error={update.error} />}
-      {reset.error && <FailureNotice title="The password wasn't changed" error={reset.error} />}
     </li>
   );
 }
@@ -236,16 +229,15 @@ function Roles({ legend, legendHidden, value, disabled, onChange }: RolesProps) 
 
 const BLANK = { name: "", email: "", roles: ["SALESPERSON"] as Role[] };
 
-function AddPerson({ onAdded }: { onAdded: (made: NewPassword) => void }) {
+function AddPerson() {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [details, setDetails] = useState(BLANK);
   const add = useMutation({
     mutationFn: () => api.addPerson(details),
-    onSuccess: (made) => {
+    onSuccess: ({ person, not_sent }) => {
       setDetails(BLANK);
-      onAdded(made);
-      toast(`${made.person.name} was added. ${PASSWORD_READY}`);
+      if (!not_sent) toast(`${person.name} was added. A link to choose a password is on its way`);
       void queryClient.invalidateQueries({ queryKey: keys.people });
     },
   });
@@ -288,7 +280,12 @@ function AddPerson({ onAdded }: { onAdded: (made: NewPassword) => void }) {
         </Field>
         <Roles legend="Roles" value={details.roles} onChange={(roles) => setDetails({ ...details, roles })} />
       </div>
-      <p className="text-sm text-muted">Approver and Manager start once a manager confirms them. Taking a role away is immediate.</p>
+      <p className="text-sm text-muted">They get an email with a link to choose their password. Approver and Manager start once a manager confirms them. Taking a role away is immediate.</p>
+      {add.data?.not_sent && (
+        <Notice tone="warn" title={`${add.data.person.name} was added, but no password link was sent`}>
+          <p>{NOT_SENT[add.data.not_sent]} Someone with server access can make a link instead.</p>
+        </Notice>
+      )}
       {add.error && <FailureNotice title="The account wasn't added" error={add.error} />}
       <Button type="submit" disabled={add.isPending}>
         {add.isPending ? "Adding…" : "Add person"}

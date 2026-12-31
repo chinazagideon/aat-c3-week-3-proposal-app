@@ -113,6 +113,7 @@ class User(Base):
     id: Mapped[uuid.UUID] = _uuid()
     email: Mapped[str] = mapped_column(unique=True)
     name: Mapped[str]
+    # Empty until they choose a password.
     password_hash: Mapped[str]
     # Whether they can sign in. `state` is the way to change it.
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), default=True)
@@ -121,6 +122,10 @@ class User(Base):
     # Unused since people can have several roles. A later migration drops it.
     old_role: Mapped[str | None] = mapped_column("role", deferred=True)
     held: Mapped[list["UserRole"]] = relationship(cascade="all, delete-orphan", lazy="selectin")
+
+    @property
+    def has_password(self) -> bool:
+        return bool(self.password_hash)
 
     @property
     def state(self) -> AccountState:
@@ -196,6 +201,28 @@ class UserSession(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     expires_at: Mapped[datetime]
     created_at: Mapped[datetime] = _now()
+
+
+class PasswordLink(Base):
+    """A link for choosing a password that hasn't been used. Using it, or a newer one, deletes it."""
+
+    __tablename__ = "password_links"
+    id: Mapped[uuid.UUID] = _uuid()
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # Whether it was asked for on the sign-in page, where anyone can type anyone's address.
+    forgotten: Mapped[bool] = mapped_column(Boolean)
+    expires_at: Mapped[datetime]
+    created_at: Mapped[datetime] = _now()
+
+
+class ResetRequest(Base):
+    """Each time somebody said they forgot their password, to stop one address from asking endlessly."""
+
+    __tablename__ = "reset_requests"
+    __table_args__ = (Index("ix_reset_requests_ip_at", "ip", "at"),)
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    ip: Mapped[str]
+    at: Mapped[datetime] = _now()
 
 
 class LoginFailure(Base):

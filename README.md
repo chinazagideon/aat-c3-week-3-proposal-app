@@ -146,6 +146,15 @@ fly ssh console -a koya-proposals-api -C "python -m app.grant ada@example.com ma
 This also gets you back in if no manager or admin is left. Locally, run it with `docker compose exec api`. It goes in the
 audit log, but anyone with server access can use it, so keep that to a few people.
 
+People choose their own password through an emailed link. Until email is set up, or if it goes down, make a link on the
+server and give it only to that person, because whoever opens it first chooses the password:
+
+```bash
+fly ssh console -a koya-proposals-api -C "python -m app.reset_link ada@example.com --by 'Your name' --reason 'Email is down'"
+```
+
+It works once, for an hour, and goes in the audit log too. Changing `LINK_SECRET` cancels links not yet used.
+
 The database needs the `vector` extension. The migration adds it, but if the database user isn't allowed to, turn it
 on in the Supabase dashboard first, under Database, Extensions.
 
