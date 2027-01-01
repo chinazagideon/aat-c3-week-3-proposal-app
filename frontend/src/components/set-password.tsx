@@ -7,6 +7,7 @@ import { AuthPage, authLinkClass } from "@/components/auth-page";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { FailureNotice, Notice } from "@/components/ui/notice";
+import { PasswordInput } from "@/components/ui/password-input";
 import { api, ApiError } from "@/lib/api";
 
 const MIN_LENGTH = 12;
@@ -51,7 +52,6 @@ const isDead = (error: Error | null) => error instanceof ApiError && error.detai
 
 function Choose({ token }: { token: string }) {
   const [password, setPassword] = useState("");
-  const [visible, setVisible] = useState(false);
   // Checked once, so nobody thinks up a password for a link that is already dead.
   const link = useQuery({
     queryKey: ["password-link", token],
@@ -99,9 +99,8 @@ function Choose({ token }: { token: string }) {
         </Field>
         <Field label="New password" hint={`At least ${MIN_LENGTH} characters. A few random words work well.`}>
           {(control) => (
-            <input
+            <PasswordInput
               {...control}
-              type={visible ? "text" : "password"}
               autoComplete="new-password"
               required
               minLength={MIN_LENGTH}
@@ -111,15 +110,6 @@ function Choose({ token }: { token: string }) {
             />
           )}
         </Field>
-        <label className="flex min-h-10 items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            className="size-4 accent-brand"
-            checked={visible}
-            onChange={(e) => setVisible(e.target.checked)}
-          />
-          Show password
-        </label>
         <Button type="submit" disabled={save.isPending}>
           {save.isPending ? "Saving…" : "Save password"}
         </Button>

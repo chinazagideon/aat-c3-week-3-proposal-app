@@ -7,6 +7,7 @@ import { AuthPage, authLinkClass } from "@/components/auth-page";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { FailureNotice } from "@/components/ui/notice";
+import { PasswordInput } from "@/components/ui/password-input";
 import { api } from "@/lib/api";
 
 export default function LoginPage() {
@@ -42,9 +43,8 @@ export default function LoginPage() {
         </Field>
         <Field label="Password">
           {(control) => (
-            <input
+            <PasswordInput
               {...control}
-              type="password"
               autoComplete="current-password"
               required
               value={password}
